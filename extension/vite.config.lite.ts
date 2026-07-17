@@ -1,0 +1,23 @@
+import { defineConfig } from "vite";
+import { crx } from "@crxjs/vite-plugin";
+import react from "@vitejs/plugin-react";
+import { build as buildScript } from "esbuild";
+import manifest from "./manifest.lite.json";
+
+export default defineConfig({
+  plugins: [
+    react(),
+    crx({ manifest }),
+    {
+      name: "hush-content-script",
+      closeBundle: () => buildScript({
+        entryPoints: ["src/content-script.ts"],
+        bundle: true,
+        outfile: "dist/src/content-script.js",
+        format: "iife",
+        target: "chrome114",
+      }),
+    },
+  ],
+  build: { outDir: "dist-lite", minify: "esbuild", cssCodeSplit: false },
+});

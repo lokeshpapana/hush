@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Hush Lite — On-Device AI",
+  "version": "1.0.0",
+  "description": "Ultra-light on-device AI. SmolLM2-135M. ~200MB RAM. Zero cloud.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": [],
+  "background": { "service_worker": "src/background.ts", "type": "module" },
+  "action": { "default_popup": "src/popup.lite/index.html", "default_title": "Hush Lite", "default_icon": { "16": "icons/icon.svg", "48": "icons/icon.svg", "128": "icons/icon.svg" } },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+H", "mac": "Command+Shift+H" } } },
+  "icons": { "16": "icons/icon.svg", "48": "icons/icon.svg", "128": "icons/icon.svg" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:9137" }
+}

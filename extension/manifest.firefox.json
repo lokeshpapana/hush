@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Hush Lite — On-Device AI Assistant",
+  "version": "1.0.0",
+  "description": "Privacy-first AI that fills forms, replies to chats, summarizes articles, and explains code — all 100% locally. Zero cloud, zero tracking.",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [],
+  "background": {
+    "service_worker": "src/background.ts",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "src/popup.lite/index.html",
+    "default_title": "Hush Lite",
+    "default_icon": {
+      "16": "icons/icon.svg",
+      "48": "icons/icon.svg",
+      "128": "icons/icon.svg"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+H",
+        "mac": "Command+Shift+H"
+      }
+    }
+  },
+  "icons": {
+    "16": "icons/icon.svg",
+    "48": "icons/icon.svg",
+    "128": "icons/icon.svg"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:9137"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "hush-lite@github.com",
+      "strict_min_version": "109.0"
+    }
+  }
+}

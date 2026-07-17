@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+extension/dist/
+extension/dist-lite/
+sidecar/dist/
+sidecar/__pycache__/
+sidecar/build/
+*.egg-info/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+sidecar/*.log
+sidecar/*.err
+sidecar/*.out
+
+# Model files (large, downloaded at runtime)
+sidecar/models/*.onnx
+sidecar/models/tokenizer.json
+
+# Finetune outputs
+finetune/hush-finetuned*/
+finetune/hush-finetuned-merged*/
+finetune/synthetic_feedback_data.json
+
+# Distribution zips (built by CI)
+*.zip
+
+# Environment
+.env
+.env.local
