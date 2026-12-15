@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "build:lite": "tsc && vite build --config vite.config.lite.ts",
+    "build:firefox": "tsc && vite build --config vite.config.firefox.ts"
   },
   "dependencies": {
     "react": "^18.3.1",

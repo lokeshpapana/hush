@@ -18,7 +18,7 @@ Hush Lite is a privacy-first AI browser extension that helps you fill forms, rep
 
 | Claim | Proof |
 |-------|-------|
-| **Zero network calls** | WebSocket bound to `127.0.0.1:9137` only |
+| **Page data stays local in Local mode** | WebSocket bound to `127.0.0.1:9137` only; the model downloads from Hugging Face on first run |
 | **Model runs on-device** | ONNX Runtime / Transformers, CPU inference |
 | **No telemetry** | No analytics, no crash reporting, no account |
 | **Nothing stored** | Session-only, forgets on tab close |
@@ -29,27 +29,32 @@ Hush Lite is a privacy-first AI browser extension that helps you fill forms, rep
 ### Option A: Local AI (Maximum Privacy)
 
 ```bash
-# 1. Start the local AI engine (downloads ~300MB model on first run)
+# 1. Build the Lite extension
+cd extension
+npm ci
+npm run build:lite
+
+# 2. Load extension/dist-lite/ in Chrome/Edge, or extension/dist-firefox/ in Firefox
+# Chrome/Edge: chrome://extensions → Developer mode → Load unpacked
+# Firefox:     about:debugging → This Firefox → Load Temporary Add-on → select manifest.json
+
+# 3. In a separate terminal, start the local engine (installs dependencies; first inference downloads and loads the model)
 run_lite.bat
 
-# 2. Install extension
-# Chrome/Edge:  chrome://extensions → Developer mode → Load unpacked → select extension/dist-lite/
-# Firefox:      about:debugging → This Firefox → Load Temporary Add-on → select extension/dist-lite/manifest.json
-
-# 3. Press Ctrl+Shift+H on any page
+# 4. Press Ctrl+Shift+H on any page
 ```
 
 ### Option B: Cloud API (With Protections)
 
 ```bash
-# Set your API key (OpenAI-compatible)
+# Set your API key (OpenAI-compatible); page content is sent only after consent
 set HUSH_API_KEY=sk-xxx
 set HUSH_API_URL=https://api.openai.com/v1   # or http://localhost:11434/v1 for Ollama
 
-# Start cloud proxy (PII redaction + consent required)
+# Start cloud proxy in a separate terminal (PII redaction + consent required)
 run_cloud.bat
 
-# Install same extension
+# Install the same Lite extension; the cloud sidecar will ask before sending page content
 ```
 
 ## 📦 Install Methods
@@ -63,15 +68,17 @@ run_cloud.bat
 ### Firefox
 1. Open `about:debugging`
 2. Click **This Firefox** → **Load Temporary Add-on**
-3. Select `extension/dist-lite/manifest.json`
-4. *For permanent install: Submit `hush-lite-firefox-v1.0.0.zip` to addons.mozilla.org*
+3. Build the Firefox package with `cd extension && npm ci && npm run build:firefox`
+4. Select `extension/dist-firefox/manifest.json`
+5. For a tagged release, download the `hush-firefox-<version>.zip` asset and submit it to addons.mozilla.org for permanent installation.
 
 ### From Source (Build Yourself)
 ```bash
 cd extension
-npm install
-npm run build
-# Output: extension/dist/
+npm ci
+npm run build:lite       # Chrome/Edge Lite build: extension/dist-lite/
+npm run build:firefox    # Firefox Lite build: extension/dist-firefox/
+npm run build            # Full Chrome/Edge build: extension/dist/
 ```
 
 ## 🏗 Architecture
@@ -103,11 +110,12 @@ npm run build
 hush/
 ├── extension/              # Chrome/Firefox Extension (Manifest V3)
 │   ├── src/
-│   │   ├── background.ts          # WebSocket bridge
+│   │   ├── background.ts          # Full Chrome WebSocket bridge
+│   │   ├── background.lite.ts     # Lite Chrome/Firefox bridge and consent
 │   │   ├── content-script.ts      # DOM extraction
 │   │   └── popup/                 # React UI
-│   ├── manifest.json              # Chrome manifest
-│   └── dist-lite/                 # Built extension (load this)
+│   ├── manifest*.json             # Full, Lite, and Firefox manifests
+│   └── dist*/                     # Generated extension builds
 ├── sidecar/                # Python inference engine
 │   ├── lite.py               # Local: SmolLM2-135M via Transformers
 │   ├── cloud.py              # Cloud: OpenAI-compatible API + PII redaction
@@ -115,7 +123,6 @@ hush/
 ├── finetune/               # One-time LoRA training (optional)
 ├── run_lite.bat            # Start local engine (Windows)
 ├── run_cloud.bat           # Start cloud proxy (Windows)
-├── hush-lite-firefox-v1.0.0.zip  # Firefox AMO package
 └── LICENSE                 # MIT
 ```
 
@@ -128,16 +135,21 @@ cd extension && npm run dev
 # Build extension
 cd extension && npm run build
 
-# Run local engine (Python 3.11+)
+# Run local engine (Python 3.11+; first start downloads the model)
 cd sidecar && pip install -r requirements.txt && python lite.py
 
 # Run cloud proxy
+set HUSH_API_KEY=sk-xxx
+set HUSH_API_URL=https://api.openai.com/v1
 cd sidecar && pip install -r requirements.txt && python cloud.py
+
+# Run sidecar regression checks
+cd sidecar && python test_prompt_logic.py && python test_cloud.py
 ```
 
 ## 📋 Firefox AMO Submission
 
-**File to upload:** `hush-lite-firefox-v1.0.0.zip`
+**File to upload:** `hush-firefox-<version>.zip` from a GitHub release
 
 **AMO Listing Details:**
 - **Name:** Hush Lite — On-Device AI Assistant
@@ -145,7 +157,7 @@ cd sidecar && pip install -r requirements.txt && python cloud.py
 - **Description:** See README.md
 - **Privacy Policy:** [Link to PRIVACY.md or GitHub page]
 - **Source Code:** [Your GitHub repo URL]
-- **Permissions Justification:** See `PERMISSIONS.md`
+- **Permissions Justification:** See `PERMISSIONS_JUSTIFICATION.md`
 
 ## 📄 License
 

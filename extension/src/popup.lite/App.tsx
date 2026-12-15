@@ -10,6 +10,7 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [needsConsent, setNeedsConsent] = useState(false);
+  const [intent, setIntent] = useState("");
 
   useEffect(() => {
     chrome.runtime.sendMessage({ type: "HUSH_STATUS" }, (r) => setConnected(r?.connected));
@@ -29,6 +30,7 @@ export default function App() {
         }
         setSuggestions(r.suggestions || []);
         setTiming(r.timingMs);
+        setIntent(m.intent);
         setStatus(r.suggestions?.length ? "done" : "error");
         if (!r.suggestions?.length) setError("No suggestions. Is sidecar running?");
       }
@@ -45,10 +47,15 @@ export default function App() {
       const go = (ctx: any) => {
         const intents: Record<string, string> = { form: "fill_form", chat: "reply_chat", code: "explain", article: "summarize", unknown: "summarize" };
         chrome.runtime.sendMessage({ type: "HUSH_QUERY", intent: intents[ctx.detectedType] || "summarize", context: ctx }, (res) => {
+          if (res?.response?.needsConsent) {
+            setNeedsConsent(true);
+            setStatus("consent");
+            return;
+          }
           if (res?.ok && res.response) {
-            if (res.response.needsConsent) { setNeedsConsent(true); setStatus("consent"); return; }
             setSuggestions(res.response.suggestions || []);
             setTiming(res.response.timingMs);
+            setIntent(intents[ctx.detectedType] || "assist_page");
             setStatus(res.response.suggestions?.length ? "done" : "error");
             if (!res.response.suggestions?.length) setError("No suggestions");
           } else { setStatus("error"); setError(res?.response?.error || "Sidecar offline?"); }
@@ -71,14 +78,26 @@ export default function App() {
   };
 
   const denyConsent = () => {
+    chrome.runtime.sendMessage({ type: "HUSH_CONSENT", granted: false });
     setNeedsConsent(false);
     setStatus("error");
-    setError("Consent denied. Use local model (run_lite.bat) for zero-cloud mode.");
+    setError("Consent denied. Stop the cloud proxy and start run_lite.bat for local mode.");
   };
 
   useEffect(() => { run(); }, [run]);
 
   const copy = (v: string | number) => navigator.clipboard.writeText(String(v));
+  const fillSafeFields = () => {
+    chrome.runtime.sendMessage({
+      type: "HUSH_AUTOFILL",
+      suggestions: suggestions
+        .filter((suggestion) => suggestion.fieldType !== "needs_input")
+        .map(({ fieldId, suggestedValue }) => ({ fieldId, value: suggestedValue })),
+    }, (result) => {
+      if (result?.ok) window.close();
+      else setError(result?.error || "Auto-fill failed");
+    });
+  };
 
   if (status === "idle") return (
     <div className="box"><div className="icon">🥷</div><p className="hint">Press <kbd>Ctrl+Shift+H</kbd></p>
@@ -94,10 +113,10 @@ export default function App() {
   if (status === "consent") return (
     <div className="box">
       <p className="warn">☁ Cloud mode requires consent</p>
-      <p className="hint">Page content (redacted) will be sent to your configured API.<br />PII is stripped locally, but context leaves your device.</p>
+      <p className="hint">Page content with best-effort PII redaction will be sent to your configured API.<br />Some sensitive details may remain.</p>
       <div style={{display:"flex",gap:"8px",marginTop:"8px"}}>
-        <button onClick={grantConsent} className="btn" style={{flex:1}}>Allow This Session</button>
-        <button onClick={denyConsent} className="btn sec" style={{flex:1}}>Use Local Instead</button>
+        <button onClick={grantConsent} className="btn" style={{flex:1}}>Allow This Connection</button>
+        <button onClick={denyConsent} className="btn sec" style={{flex:1}}>Decline</button>
       </div>
     </div>
   );
@@ -120,6 +139,9 @@ export default function App() {
           <button onClick={() => copy(s.suggestedValue)} className="cpy">Copy</button>
         </div>
       ))}
+      {intent === "fill_form" && suggestions.some((suggestion) => suggestion.fieldType !== "needs_input") && (
+        <button onClick={fillSafeFields} className="btn">Auto-fill safe fields</button>
+      )}
       <button onClick={run} className="btn sec">Again</button>
     </div>
   );

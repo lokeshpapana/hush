@@ -91,7 +91,7 @@ def build_prompt(ctx: dict, intent: str) -> str:
             x for x in fields
             if x.get("type") in ("rating", "rating_1_5") or
                (x.get("type") in ("text", "textarea") and
-                not any(k in str(x).lower() for k in ("name", "email", "phone", "address", "id", "ssn", "dob")))
+                not _is_personal_field(x))
         ]
         if not safe:
             return "{}"
@@ -113,24 +113,121 @@ def build_prompt(ctx: dict, intent: str) -> str:
     return json.dumps(ctx)
 
 
-def parse_response(raw: str, intent: str) -> list:
+def _normalize_field_key(value: str) -> str:
+    return "".join(char for char in value.lower() if char.isalnum())
+
+
+def _is_personal_field(field: dict) -> bool:
+    field_text = " ".join(
+        str(field.get(key) or "")
+        for key in ("label", "name", "placeholder", "id")
+    ).lower()
+    return any(marker in field_text for marker in (
+        "name", "email", "phone", "mobile", "address", "password",
+        "ssn", "dob", "date of birth", "student id", "employee id",
+        "customer id", "passport", "credit card", "bank",
+    ))
+
+
+def _resolve_form_field(context: dict, label: str, field_type: str) -> dict | None:
+    forms = context.get("forms", [])
+    fields = forms[0].get("fields", []) if forms else []
+    label_key = _normalize_field_key(label)
+    for field in fields:
+        if field_type == "rating" and field.get("type") not in ("rating", "rating_1_5"):
+            continue
+        if field_type == "text" and field.get("type") not in ("text", "textarea"):
+            continue
+        if any(
+            label_key == _normalize_field_key(str(field.get(key) or ""))
+            for key in ("label", "name", "placeholder", "id")
+        ):
+            return field
+    return None
+
+
+def _add_needs_input_fields(suggestions: list, context: dict) -> list:
+    forms = context.get("forms", [])
+    fields = forms[0].get("fields", []) if forms else []
+    seen = {suggestion.get("fieldId") for suggestion in suggestions}
+    for field in fields:
+        kind = field.get("type")
+        if not (_is_personal_field(field) and kind in ("text", "textarea")) and kind not in ("select", "checkbox"):
+            continue
+        field_id = field.get("id") or field.get("name") or field.get("label") or "field"
+        if field_id in seen:
+            continue
+        suggestions.append({
+            "fieldLabel": field.get("label") or field.get("placeholder") or "Field",
+            "fieldType": "needs_input",
+            "fieldId": field_id,
+            "suggestedValue": "Needs your input. Hush will not invent personal or sensitive data.",
+            "confidence": "low",
+        })
+    return suggestions
+
+
+def _parse_form_list(items: list, context: dict) -> list:
+    suggestions = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        field_type = item.get("fieldType")
+        if field_type not in ("rating", "text"):
+            continue
+        label = item.get("fieldLabel") or item.get("fieldId") or ""
+        field = _resolve_form_field(context, str(label), field_type)
+        if field is None or (field_type == "text" and _is_personal_field(field)):
+            continue
+        field_id = field.get("id") or field.get("name") or field.get("label") or "field"
+        value = item.get("suggestedValue")
+        if field_type == "rating":
+            if not isinstance(value, (int, float)):
+                continue
+            value = max(1, min(5, int(value)))
+        else:
+            if not isinstance(value, str):
+                continue
+            value = value[:200]
+        suggestions.append({
+            "fieldLabel": field.get("label") or label,
+            "fieldType": field_type,
+            "fieldId": field_id,
+            "suggestedValue": value,
+            "confidence": "medium",
+        })
+    return _add_needs_input_fields(suggestions, context)
+
+
+def parse_response(raw: str, intent: str, context: dict | None = None) -> list:
+    context = context or {}
     try:
         d = json.loads(raw)
         if isinstance(d, dict) and ("ratings" in d or "text" in d):
             out = []
             for k, v in d.get("ratings", {}).items():
+                field = _resolve_form_field(context, str(k), "rating") if intent == "fill_form" else None
+                if intent == "fill_form" and field is None:
+                    continue
                 out.append({
-                    "fieldLabel": k, "fieldType": "rating", "fieldId": k.lower().replace(" ", "_"),
+                    "fieldLabel": field.get("label", k) if field else k,
+                    "fieldType": "rating",
+                    "fieldId": (field.get("id") or field.get("name") or k.lower().replace(" ", "_")) if field else k.lower().replace(" ", "_"),
                     "suggestedValue": max(1, min(5, int(v))), "confidence": "high"
                 })
             for k, v in d.get("text", {}).items():
+                field = _resolve_form_field(context, str(k), "text") if intent == "fill_form" else None
+                if intent == "fill_form" and (field is None or _is_personal_field(field)):
+                    continue
                 out.append({
-                    "fieldLabel": k, "fieldType": "text", "fieldId": k.lower().replace(" ", "_"),
+                    "fieldLabel": field.get("label", k) if field else k,
+                    "fieldType": "text",
+                    "fieldId": (field.get("id") or field.get("name") or k.lower().replace(" ", "_")) if field else k.lower().replace(" ", "_"),
                     "suggestedValue": str(v)[:200], "confidence": "high"
                 })
-            return out
+            return _add_needs_input_fields(out, context) if intent == "fill_form" else out
         if isinstance(d, list):
-            return d
+            return _parse_form_list(d, context) if intent == "fill_form" else d
     except:
         pass
     if intent == "summarize":
@@ -143,6 +240,8 @@ def parse_response(raw: str, intent: str) -> list:
     if intent == "explain":
         return [{"fieldLabel": "Explanation", "fieldType": "text", "fieldId": "e",
                  "suggestedValue": raw.strip()[:300], "confidence": "medium"}]
+    if intent == "fill_form":
+        return _add_needs_input_fields([], context)
     return [{"fieldLabel": "Result", "fieldType": "text", "fieldId": "r",
              "suggestedValue": raw[:200], "confidence": "low"}]
 
@@ -157,7 +256,7 @@ async def handle(ws, engine: LiteEngine):
         try:
             prompt = build_prompt(req.get("context", {}), req.get("intent", "summarize"))
             raw = engine.infer(prompt)
-            sugg = parse_response(raw, req.get("intent", "summarize"))
+            sugg = parse_response(raw, req.get("intent", "summarize"), req.get("context", {}))
             await ws.send(json.dumps({"id": req.get("id", "?"), "suggestions": sugg, "ok": True}))
         except Exception as e:
             print(f"[Lite] Handler error: {e}", flush=True)

@@ -15,7 +15,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ProjectRoot = Split-Path $PSScriptRoot
+$ProjectRoot = $PSScriptRoot
 $ExtensionDir = "$ProjectRoot\extension"
 $SidecarDir = "$ProjectRoot\sidecar"
 $FinetuneDir = "$ProjectRoot\finetune"

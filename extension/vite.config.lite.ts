@@ -13,7 +13,7 @@ export default defineConfig({
       closeBundle: () => buildScript({
         entryPoints: ["src/content-script.ts"],
         bundle: true,
-        outfile: "dist/src/content-script.js",
+        outfile: "dist-lite/src/content-script.js",
         format: "iife",
         target: "chrome114",
       }),

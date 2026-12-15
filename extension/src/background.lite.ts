@@ -4,10 +4,9 @@
 // ═══════════════════════════════════════════════════════════
 
 const SIDECAR_URL = "ws://127.0.0.1:9137";
-const TIMEOUT_MS = 60000;
+const TIMEOUT_MS = 180000;
 let ws: WebSocket | null = null;
 const pending = new Map<string, (r: any) => void>();
-let consentGranted = false;
 
 function connect(): void {
   if (ws?.readyState === WebSocket.OPEN) return;
@@ -38,24 +37,32 @@ function send(req: any, cb: (r: any) => void): void {
 
 chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
   if (msg.type === "HUSH_QUERY") {
-    // Check if cloud mode needs consent
-    if (!consentGranted && !msg.context?.isLocal) {
-      sendResponse({ ok: false, response: { needsConsent: true } });
-      return false;
-    }
     send({ id: crypto.randomUUID(), intent: msg.intent, context: msg.context }, (r) =>
       sendResponse({ ok: r.ok, response: r })
     );
     return true;
   }
   if (msg.type === "HUSH_CONSENT") {
-    consentGranted = msg.granted === true;
-    sendResponse({ ok: true });
-    return false;
+    send({ id: crypto.randomUUID(), type: "CONSENT", granted: msg.granted === true }, (r) =>
+      sendResponse({ ok: r.ok, response: r })
+    );
+    return true;
   }
-  if (msg.type === "HUSH_STATUS") {
+  if (msg.type === "HUSH_STATUS" || msg.type === "HUSH_GET_STATUS") {
     sendResponse({ connected: ws?.readyState === WebSocket.OPEN });
     return false;
+  }
+  if (msg.type === "HUSH_AUTOFILL") {
+    chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+      if (!tab?.id) {
+        sendResponse({ ok: false, error: "No active tab" });
+        return;
+      }
+      chrome.tabs.sendMessage(tab.id, { type: "HUSH_AUTOFILL", suggestions: msg.suggestions })
+        .then((response) => sendResponse(response))
+        .catch((error) => sendResponse({ ok: false, error: String(error) }));
+    }).catch((error) => sendResponse({ ok: false, error: String(error) }));
+    return true;
   }
 });
 

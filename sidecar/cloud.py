@@ -2,7 +2,7 @@
 Hush Cloud — Privacy-hardened cloud proxy
 - Local PII detection & redaction before API call
 - Data minimization: only send necessary context
-- User consent required per session
+- User consent required per WebSocket connection
 - Supports local llama.cpp / Ollama endpoints
 - Open source, auditable
 """
@@ -21,15 +21,15 @@ except ImportError as e:
 # ─── Config ───
 PORT = 9137
 MODEL = os.getenv("HUSH_MODEL", "gpt-4o")
-API_KEY = os.getenv("OPENAI_API_KEY")
-BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+API_KEY = os.getenv("HUSH_API_KEY") or os.getenv("OPENAI_API_KEY")
+BASE_URL = os.getenv("HUSH_API_URL") or os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
 TIMEOUT = 60
 
 # Privacy: Require explicit consent
 REQUIRE_CONSENT = os.getenv("HUSH_REQUIRE_CONSENT", "1") == "1"
 
 if not API_KEY:
-    print("ERROR: Set OPENAI_API_KEY (or use local endpoint with dummy key)")
+    print("ERROR: Set HUSH_API_KEY (or OPENAI_API_KEY for compatibility)")
     sys.exit(1)
 
 client = httpx.AsyncClient(
@@ -48,6 +48,19 @@ PII_PATTERNS = [
     (re.compile(r'\b(?:DOB|Date of Birth|Birth Date)[\s:]+([0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})\b', re.I), "[DOB]"),
     (re.compile(r'\b(?:Aadhaar|PAN|SSN|Passport|License)[\s:#]+([A-Z0-9]{8,20})\b', re.I), "[ID]"),
 ]
+
+def is_personal_field(field: dict) -> bool:
+    description = " ".join(
+        str(field.get(key) or "")
+        for key in ("label", "name", "placeholder", "id")
+    ).lower()
+    return any(marker in description for marker in (
+        "name", "email", "phone", "mobile", "address", "password",
+        "ssn", "dob", "date of birth", "student id", "employee id",
+        "customer id", "passport", "license", "credit", "card", "cvv",
+        "bank", "salary", "aadhaar", "pan", "api_key", "token",
+    ))
+
 
 def redact_pii(text: str) -> tuple[str, list[str]]:
     """Redact PII from text. Returns (redacted_text, detected_types)."""
@@ -75,8 +88,7 @@ def sanitize_context(ctx: dict) -> dict:
             if field.get("currentValue"):
                 field["currentValue"], _ = redact_pii(field["currentValue"])
             # Remove sensitive field types entirely
-            label = str(field.get("label", "")).lower()
-            if any(k in label for k in ("password", "ssn", "credit", "card", "cvv", "secret", "token", "api_key")):
+            if is_personal_field(field):
                 field["type"] = "redacted"
     
     # Sanitize chat messages
@@ -86,25 +98,6 @@ def sanitize_context(ctx: dict) -> dict:
             msg["text"] = msg["text"][:300]
     
     return ctx
-
-# ─── Consent Management ───
-consent_given = False
-
-def check_consent(ctx: dict = None) -> bool:
-    global consent_given
-    if not REQUIRE_CONSENT:
-        return True
-    # Bypass consent if local mode explicitly requested
-    if ctx and ctx.get("isLocal"):
-        return True
-    if not consent_given:
-        print("\n" + "!"*50)
-        print("  PRIVACY NOTICE: This sends page content to:", BASE_URL)
-        print("  PII is redacted locally, but context still leaves device.")
-        print("  Type 'consent' to allow this session, or 'local' to use")
-        print("  the local SmolLM2-135M model instead (run_lite.bat).")
-        print("!"*50)
-    return consent_given
 
 # ─── Prompt Builders ───
 def build_prompt(ctx: dict, intent: str) -> str:
@@ -118,9 +111,9 @@ def build_prompt(ctx: dict, intent: str) -> str:
         fields = [x for x in f.get("fields", []) if x.get("type") != "redacted"]
         safe = [x for x in fields if x.get("type") in ("rating", "rating_1_5") or
                 (x.get("type") in ("text", "textarea") and
-                 not any(k in str(x).lower() for k in ("name","email","phone","address","id","ssn","dob")))]
+                 not is_personal_field(x))]
         if not safe: return "{}"
-        lines = [f'{x["label"]} ({x["type"]}, id:{x["id"]})' for x in safe]
+        lines = [f'{x.get("label", "Field")} ({x.get("type", "text")}, id:{x.get("id", "")})' for x in safe]
         return f"Form: {f.get('formTitle', title)}\nFields:\n" + "\n".join(lines) + \
                '\n\nOutput ONLY JSON: {"ratings":{},"text":{}}. Ratings 3-5. Text: 1-2 sent. No personal data.'
     
@@ -154,19 +147,93 @@ async def call_api(prompt: str) -> str:
     return resp.json()["choices"][0]["message"]["content"].strip()
 
 # ─── Response Parser ───
-def parse(raw: str, intent: str) -> list:
+def normalize_field_key(value: str) -> str:
+    return "".join(char for char in str(value or "").lower() if char.isalnum())
+
+
+def resolve_form_field(context: dict, label: str, field_type: str) -> dict | None:
+    forms = context.get("forms", [])
+    fields = forms[0].get("fields", []) if forms else []
+    label_key = normalize_field_key(label)
+    for field in fields:
+        if field_type == "rating" and field.get("type") not in ("rating", "rating_1_5"):
+            continue
+        if field_type == "text" and field.get("type") not in ("text", "textarea"):
+            continue
+        if any(
+            label_key == normalize_field_key(field.get(key))
+            for key in ("label", "name", "placeholder", "id")
+        ):
+            return field
+    return None
+
+
+def parse_form_list(items: list, context: dict) -> list:
+    suggestions = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        field_type = item.get("fieldType")
+        if field_type not in ("rating", "text"):
+            continue
+        label = item.get("fieldLabel") or item.get("fieldId") or ""
+        field = resolve_form_field(context, str(label), field_type)
+        if field is None or (field_type == "text" and is_personal_field(field)):
+            continue
+        field_id = field.get("id") or field.get("name") or field.get("label") or "field"
+        value = item.get("suggestedValue")
+        if field_type == "rating":
+            if not isinstance(value, (int, float)):
+                continue
+            value = max(1, min(5, int(value)))
+        else:
+            if not isinstance(value, str):
+                continue
+            value = value[:150]
+        suggestions.append({
+            "fieldLabel": field.get("label") or label,
+            "fieldType": field_type,
+            "fieldId": field_id,
+            "suggestedValue": value,
+            "confidence": "medium",
+        })
+    return suggestions
+
+
+def parse(raw: str, intent: str, context: dict | None = None) -> list:
+    context = context or {}
     try:
         d = json.loads(raw)
         if isinstance(d, dict) and ("ratings" in d or "text" in d):
             out = []
             for k, v in d.get("ratings", {}).items():
-                out.append({"fieldLabel": k, "fieldType": "rating", "fieldId": k.lower().replace(" ", "_"),
-                            "suggestedValue": max(1, min(5, int(v))), "confidence": "high"})
+                field = resolve_form_field(context, str(k), "rating") if intent == "fill_form" else None
+                if intent == "fill_form" and field is None:
+                    continue
+                try:
+                    rating = max(1, min(5, int(v)))
+                except (TypeError, ValueError):
+                    continue
+                out.append({
+                    "fieldLabel": field.get("label", k) if field else k,
+                    "fieldType": "rating",
+                    "fieldId": (field.get("id") or field.get("name") or normalize_field_key(k)) if field else normalize_field_key(k),
+                    "suggestedValue": rating,
+                    "confidence": "high",
+                })
             for k, v in d.get("text", {}).items():
-                out.append({"fieldLabel": k, "fieldType": "text", "fieldId": k.lower().replace(" ", "_"),
-                            "suggestedValue": str(v)[:150], "confidence": "high"})
+                field = resolve_form_field(context, str(k), "text") if intent == "fill_form" else None
+                if intent == "fill_form" and (field is None or is_personal_field(field)):
+                    continue
+                out.append({
+                    "fieldLabel": field.get("label", k) if field else k,
+                    "fieldType": "text",
+                    "fieldId": (field.get("id") or field.get("name") or normalize_field_key(k)) if field else normalize_field_key(k),
+                    "suggestedValue": str(v)[:150],
+                    "confidence": "high",
+                })
             return out
-        if isinstance(d, list): return d
+        if isinstance(d, list):         return parse_form_list(d, context) if intent == "fill_form" else d
     except: pass
     if intent == "summarize":
         bullets = [l.strip("- •*") for l in raw.split("\n") if l.strip()]
@@ -178,37 +245,42 @@ def parse(raw: str, intent: str) -> list:
     if intent == "explain":
         return [{"fieldLabel": "Explanation", "fieldType": "text", "fieldId": "e",
                  "suggestedValue": raw.strip()[:300], "confidence": "medium"}]
+    if intent == "fill_form":
+        return []
     return [{"fieldLabel": "Result", "fieldType": "text", "fieldId": "r",
              "suggestedValue": raw[:200], "confidence": "low"}]
 
 # ─── WebSocket Handler ───
 async def handle(ws):
-    global consent_given
+    consent_given = False
     async for msg in ws:
         try: req = json.loads(msg)
         except: continue
         
         # Handle consent command
         if req.get("type") == "CONSENT":
-            consent_given = req.get("granted", False)
-            await ws.send(json.dumps({"ok": True, "consent": consent_given}))
+            consent_given = req.get("granted") is True
+            await ws.send(json.dumps({"id": req.get("id", "?"), "ok": True, "consent": consent_given}))
             print(f"[Cloud] Consent: {'granted' if consent_given else 'denied'}")
             continue
         
-        if not check_consent(req.get("context")):
+        if REQUIRE_CONSENT and not consent_given:
             await ws.send(json.dumps({
                 "id": req.get("id", "?"), "suggestions": [], "ok": False,
-                "error": "Consent required. Send {'type':'CONSENT','granted':true} to allow."
+                "needsConsent": True,
+                "error": "Consent required before page content can be sent to the configured API."
             }))
             continue
         
         prompt = build_prompt(req.get("context", {}), req.get("intent", "summarize"))
         try:
             raw = await call_api(prompt)
-            sugg = parse(raw, req.get("intent", "summarize"))
+            sugg = parse(raw, req.get("intent", "summarize"), req.get("context", {}))
         except Exception as e:
-            sugg = [{"fieldLabel": "Error", "fieldType": "text", "fieldId": "e",
-                     "suggestedValue": str(e), "confidence": "low"}]
+            await ws.send(json.dumps({
+                "id": req.get("id", "?"), "suggestions": [], "ok": False, "error": str(e)
+            }))
+            continue
         await ws.send(json.dumps({"id": req.get("id", "?"), "suggestions": sugg, "ok": True}))
 
 # ─── Main ───

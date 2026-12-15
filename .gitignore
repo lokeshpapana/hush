@@ -4,6 +4,7 @@ node_modules/
 # Build outputs
 extension/dist/
 extension/dist-lite/
+extension/dist-firefox/
 sidecar/dist/
 sidecar/__pycache__/
 sidecar/build/

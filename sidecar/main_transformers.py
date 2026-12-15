@@ -10,16 +10,6 @@ python main_transformers.py
 import asyncio, json, time, sys
 from pathlib import Path
 
-try:
-    import torch
-    from transformers import AutoTokenizer, AutoModelForCausalLM
-    import websockets
-    from websockets.asyncio.server import serve
-except ImportError as e:
-    print(f"Missing dependency: {e}")
-    print("Run: pip install transformers torch accelerate websockets")
-    sys.exit(1)
-
 MODEL_ID = "HuggingFaceTB/SmolLM2-360M-Instruct"
 # MODEL_ID = "HuggingFaceTB/SmolLM2-135M-Instruct"  # Even smaller: try this if RAM is tight
 
@@ -40,13 +30,23 @@ class HushEngine:
     def __init__(self):
         self.model = None
         self.tokenizer = None
+        self.torch = None
 
     def load(self):
+        try:
+            import torch
+            from transformers import AutoTokenizer, AutoModelForCausalLM
+        except ImportError as e:
+            print(f"Missing dependency: {e}")
+            print("Run: pip install transformers torch accelerate websockets")
+            sys.exit(1)
+
+        self.torch = torch
         print(f"[Hush Engine] Loading {MODEL_ID}...")
         print("  (First run will download ~700MB from HuggingFace. This is one-time.)")
         print()
 
-        self.tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, local_files_only=True)
+        self.tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
@@ -55,7 +55,6 @@ class HushEngine:
             torch_dtype=torch.float32,          # CPU-friendly
             device_map="cpu",
             low_cpu_mem_usage=True,
-            local_files_only=True,
         )
         self.model.eval()
         print(f"[Hush Engine] Model loaded successfully!")
@@ -91,7 +90,7 @@ class HushEngine:
 
         inputs = self.tokenizer(formatted, return_tensors="pt")
 
-        with torch.no_grad():
+        with self.torch.no_grad():
             outputs = self.model.generate(
                 **inputs,
                 max_new_tokens=max_tokens,
@@ -388,6 +387,13 @@ async def handle(websocket, engine: HushEngine):
 
 
 async def main():
+    try:
+        from websockets.asyncio.server import serve
+    except ImportError as e:
+        print(f"Missing dependency: {e}")
+        print("Run: pip install transformers torch accelerate websockets")
+        sys.exit(1)
+
     print()
     print("=" * 55)
     print("   HUSH SIDECAR ENGINE  (Transformers Edition)")

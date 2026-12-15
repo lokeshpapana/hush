@@ -8,7 +8,7 @@
 
 ## Summary
 
-**Hush Lite collects zero personal data. Zero analytics. Zero tracking. Zero cloud by default.**
+**Hush Lite collects no analytics or telemetry and processes page content locally by default. Cloud mode is optional and requires explicit consent on each sidecar connection.**
 
 ---
 
@@ -16,11 +16,11 @@
 
 | Data Type | Collected? | Details |
 |-----------|------------|---------|
-| Personal info (name, email, etc.) | **No** | Never |
+| Personal info (name, email, etc.) | **No in Local mode** | Cloud mode may transmit content after consent; redaction is best-effort. |
 | Browsing history | **No** | Never |
 | Form inputs | **No** | Processed locally, never stored |
 | Chat messages | **No** | Processed locally, never stored |
-| Page content | **No** | Processed locally, never stored |
+| Page content | **No in Local mode** | Processed locally by default and not retained; Cloud mode sends a minimized, redacted request after consent. |
 | Usage analytics | **No** | No telemetry of any kind |
 | Crash reports | **No** | No crash reporting |
 | Device identifiers | **No** | No fingerprinting |
@@ -30,12 +30,13 @@
 ## How It Works
 
 ### Local Mode (Default, Recommended)
-1. You press `Ctrl+Shift+H`
-2. Extension extracts page DOM (text, forms, chat)
-3. Sends to **local sidecar** via `ws://127.0.0.1:9137`
-4. Sidecar runs **SmolLM2-135M** on your CPU
-5. Returns suggestions → displayed in popup
-6. **Nothing leaves your machine.** Ever.
+1. On first inference, the local model is downloaded from Hugging Face and loaded. This download does not include page content.
+2. You press `Ctrl+Shift+H`
+3. Extension extracts page DOM (text, forms, chat)
+4. Sends to **local sidecar** via `ws://127.0.0.1:9137`
+5. Sidecar runs **SmolLM2-135M** on your CPU
+6. Returns suggestions → displayed in popup
+7. Page content is not sent to a remote service in Local mode.
 
 ### Cloud Mode (Optional, Opt-In)
 1. You set `HUSH_API_KEY` and start `run_cloud.bat`
@@ -47,8 +48,8 @@
    - Addresses → `[ADDRESS]`
    - DOBs → `[DOB]`
    - IDs → `[ID]`
-3. **You must click "Allow This Session"** in extension popup
-4. Minimal context sent to your configured API endpoint
+3. **You must click "Allow This Connection"** in extension popup
+4. Only after consent, minimized context with locally redacted common PII is sent to your configured API endpoint. Redaction is best-effort and cannot guarantee that all sensitive information is removed.
 5. Response displayed → **sidecar forgets immediately**
 
 ---
@@ -58,9 +59,10 @@
 | Mode | Destination | Protocol | Data |
 |------|-------------|----------|------|
 | Local | `127.0.0.1:9137` | WebSocket | Page context (JSON) |
-| Cloud | Your `HUSH_API_URL` | HTTPS | Redacted context only |
+| Model download | Hugging Face | HTTPS | Model and tokenizer files; no page context |
+| Cloud | Your `HUSH_API_URL` | HTTPS | Minimized context with best-effort redaction, after consent |
 
-**No other network requests.** Extension CSP blocks all external connections.
+The extension connects only to its local sidecar. The local model downloads from Hugging Face on first run; optional Cloud mode sends requests from the sidecar to the configured API. No analytics or telemetry are sent.
 
 ---
 
@@ -71,7 +73,7 @@
 | Page context | **Session only** — deleted on tab close |
 | Model weights | **Cached locally** — ~300MB in HF cache |
 | API keys | **Never stored** — only in env vars |
-| Consent | **Per session** — reset on browser restart |
+| Consent | **Per WebSocket connection** — a new extension connection requires consent again |
 
 ---
 
@@ -90,7 +92,7 @@ Since we collect nothing, there's nothing to:
 
 ## Third Parties
 
-**None.** No Google Analytics, no Sentry, no Mixpanel, no CDN, no fonts, no external scripts.
+Hugging Face serves the model files downloaded on first run. If you opt into Cloud mode, your configured API provider receives the minimized request. There are no analytics, crash-reporting, CDN, font, or tracking services.
 
 ---
 

@@ -12,6 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -22,8 +27,17 @@ jobs:
       - name: Install deps
         run: cd extension && npm ci
 
+      - name: Install sidecar test dependencies
+        run: python -m pip install httpx websockets
+
+      - name: Run sidecar regression tests
+        run: cd sidecar && python test_prompt_logic.py && python test_cloud.py
+
       - name: Build Lite
-        run: cd extension && npx vite build --config vite.config.lite.ts
+        run: cd extension && npm run build:lite
+
+      - name: Build Firefox
+        run: cd extension && npm run build:firefox
 
       - name: Build Full
         run: cd extension && npm run build
@@ -32,6 +46,7 @@ jobs:
         run: |
           cd extension
           cd dist-lite && zip -r ../../hush-lite-${{ github.ref_name }}.zip . && cd ..
+          cd dist-firefox && zip -r ../../hush-firefox-${{ github.ref_name }}.zip . && cd ..
           cd dist && zip -r ../../hush-full-${{ github.ref_name }}.zip . && cd ..
 
       - name: Generate updates.xml
@@ -55,6 +70,7 @@ jobs:
           name: extension-zips
           path: |
             hush-lite-${{ github.ref_name }}.zip
+            hush-firefox-${{ github.ref_name }}.zip
             hush-full-${{ github.ref_name }}.zip
             updates.xml
 
@@ -63,6 +79,7 @@ jobs:
         with:
           files: |
             hush-lite-${{ github.ref_name }}.zip
+            hush-firefox-${{ github.ref_name }}.zip
             hush-full-${{ github.ref_name }}.zip
             updates.xml
           generate_release_notes: true
