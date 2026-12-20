@@ -15,7 +15,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ProjectRoot = Split-Path $PSScriptRoot
+$ProjectRoot = (Resolve-Path $PSScriptRoot).Path
 $ExtensionDir = "$ProjectRoot\extension"
 $SidecarDir = "$ProjectRoot\sidecar"
 $FinetuneDir = "$ProjectRoot\finetune"
@@ -123,10 +123,10 @@ function Run-Sidecar {
         python main.py
         Pop-Location
     } else {
-        Write-Warn "No model found - running in MOCK mode from source"
-        Write-Host "  For real AI: train model in finetune/ and rebuild sidecar" -ForegroundColor Gray
-        Push-Location $SidecarDir
-        python main.py
+        Write-Warn "ONNX model not found - starting the Transformers engine instead"
+        Write-Host "  The Transformers engine downloads SmolLM2 on its first run." -ForegroundColor Gray
+        Push-Location $ProjectRoot
+        python "$SidecarDir\main_transformers.py"
         Pop-Location
     }
 }
@@ -147,8 +147,12 @@ try {
     
     if ($InstallDeps) { Install-Dependencies }
     
-    if ($BuildOnly -or $SidecarOnly) { Build-Sidecar }
-    if ($BuildOnly -or $ExtensionOnly) { Build-Extension }
+    if ($BuildOnly) {
+        Build-Sidecar
+        Build-Extension
+    } elseif ($ExtensionOnly) {
+        Build-Extension
+    }
     
     if (-not $BuildOnly) {
         if ($SidecarOnly) { Run-Sidecar }
@@ -157,10 +161,19 @@ try {
             # Run both: sidecar in background, extension in foreground
             Write-Header "Starting Hush (Sidecar + Extension)"
             Write-Host "  Sidecar will run in background. Press Ctrl+C to stop both." -ForegroundColor Yellow
-            $sidecarJob = Start-Job -ScriptBlock { Run-Sidecar }
-            Start-Sleep 3
-            Run-ExtensionDev
-            $sidecarJob | Stop-Job | Remove-Job
+            $sidecarProcess = Start-Process -FilePath "powershell.exe" -ArgumentList @(
+                "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                "& '$PSCommandPath' -SidecarOnly"
+            ) -PassThru
+            try {
+                Start-Sleep 3
+                Run-ExtensionDev
+            }
+            finally {
+                if ($sidecarProcess -and -not $sidecarProcess.HasExited) {
+                    Stop-Process -Id $sidecarProcess.Id -Force
+                }
+            }
         }
     }
 }
