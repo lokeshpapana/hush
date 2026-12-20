@@ -36,7 +36,7 @@ echo        (First run downloads ~700MB model from HuggingFace)
 echo.
 
 REM Run the transformers version
-python main_transformers.py
+py -3.11 sidecar\main_transformers.py 2>&1 || py sidecar\main_transformers.py 2>&1
 
 echo.
 echo [Hush Engine] Shutting down.
