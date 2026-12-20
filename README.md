@@ -119,6 +119,10 @@ hush/
 └── LICENSE                 # MIT
 ```
 
+## Capabilities and limitations
+
+See [CAPABILITIES_AND_LIMITATIONS.md](CAPABILITIES_AND_LIMITATIONS.md) for supported modes, privacy behavior, and known limitations.
+
 ## 🔧 Development
 
 ```bash
