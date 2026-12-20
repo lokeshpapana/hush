@@ -119,6 +119,14 @@ hush/
 └── LICENSE                 # MIT
 ```
 
+## Remote mode with Cloudflare
+
+See [cloudflare/README.md](cloudflare/README.md) for a guarded Cloudflare Tunnel setup. Remote mode requires consent, authentication, rate limits, and user review before website changes.
+
+## Capabilities and limitations
+
+See [CAPABILITIES_AND_LIMITATIONS.md](CAPABILITIES_AND_LIMITATIONS.md) for supported modes, privacy behavior, and known limitations.
+
 ## 🔧 Development
 
 ```bash
@@ -131,8 +139,11 @@ cd extension && npm run build
 # Run local engine (Python 3.11+)
 cd sidecar && pip install -r requirements.txt && python lite.py
 
+# Run full local engine (downloads SmolLM2 360M on first run)
+python sidecar/main_transformers.py
+
 # Run cloud proxy
-cd sidecar && pip install -r requirements.txt && python cloud.py
+cd sidecar && pip install aiohttp websockets && python cloud.py
 ```
 
 ## 📋 Firefox AMO Submission

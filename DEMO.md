@@ -90,7 +90,7 @@
 ### [2:50-3:00] CLOSING
 
 > **VISUAL:** Hush ninja logo with "Built for OSDHack 2026" text.
-> GitHub URL on screen: `github.com/yourusername/hush`
+> GitHub URL on screen: `github.com/lokeshpapana/hush`
 > **VOICEOVER:** "Hush. On-device AI. Your screen's best-kept secret. Built for OSDHack 2026. Try it — it's open source."
 > **FADE TO BLACK**
 

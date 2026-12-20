@@ -13,6 +13,7 @@ export default function App() {
   const [pageTitle, setPageTitle] = useState<string>("");
   const [sidecarConnected, setSidecarConnected] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
+  const [approveSafeAutofill, setApproveSafeAutofill] = useState(false);
 
   useEffect(() => {
     chrome.runtime.sendMessage({ type: "HUSH_GET_STATUS" }, (resp) => setSidecarConnected(resp?.connected || false));
@@ -51,6 +52,12 @@ export default function App() {
             setTimingMs(result.response.timingMs);
             setIntent(intent);
             setStatus(result.response.suggestions?.length > 0 ? "done" : "error");
+            if (approveSafeAutofill && intent === "fill_form") {
+              const safe = (result.response.suggestions || []).filter((s: Suggestion) => s.fieldType !== "needs_input");
+              if (safe.length) {
+                chrome.runtime.sendMessage({ type: "HUSH_AUTOFILL", suggestions: safe.map((s: Suggestion) => ({ fieldId: s.fieldId, value: s.suggestedValue })) });
+              }
+            }
           } else {
             setStatus("error");
             setError(result?.response?.error || "Sidecar not responding. Is hush-engine running?");
@@ -105,7 +112,14 @@ export default function App() {
             </div>
             {suggestions.map((s, i) => (<SuggestionCard key={i} suggestion={s} onCopy={() => handleCopy(s.suggestedValue)} />))}
             {intent === "fill_form" && fillableSuggestions.length > 0 && (
-              <button onClick={handleAutoFill} className="w-full mt-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors text-sm flex items-center justify-center gap-2"><span>⚡</span> Auto-fill safe fields ({fillableSuggestions.length})</button>
+              <>
+                <label className="flex items-center gap-2 mt-2 text-xs text-zinc-400 cursor-pointer">
+                  <input type="checkbox" checked={approveSafeAutofill} onChange={e => setApproveSafeAutofill(e.target.checked)} />
+                  Approve safe autofill automatically this session
+                </label>
+                <button onClick={handleAutoFill} className="w-full mt-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors text-sm flex items-center justify-center gap-2"><span>⚡</span> Auto-fill safe fields ({fillableSuggestions.length})</button>
+                <p className="text-[11px] text-zinc-500">Never auto-submits forms or enters OTPs.</p>
+              </>
             )}
             <button onClick={handleTrigger} className="w-full mt-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 text-xs py-1.5 rounded-lg">Re-run</button>
           </>

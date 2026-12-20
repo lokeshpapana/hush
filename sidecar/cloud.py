@@ -6,7 +6,7 @@ Hush Cloud — Privacy-hardened cloud proxy
 - Supports local llama.cpp / Ollama endpoints
 - Open source, auditable
 """
-import asyncio, json, os, re, sys
+import asyncio, json, os, re, sys, secrets, time
 from pathlib import Path
 from typing import Optional
 
@@ -20,10 +20,14 @@ except ImportError as e:
 
 # ─── Config ───
 PORT = 9137
-MODEL = os.getenv("HUSH_MODEL", "gpt-4o")
-API_KEY = os.getenv("OPENAI_API_KEY")
-BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+MODEL = os.getenv("HUSH_MODEL", "@cf/meta/llama-3.1-8b-instruct")
+API_KEY = os.getenv("CLOUDFLARE_API_TOKEN") or os.getenv("OPENAI_API_KEY")
+BASE_URL = os.getenv("HUSH_BASE_URL") or os.getenv("OPENAI_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1")
 TIMEOUT = 60
+ACCESS_TOKEN = os.getenv("HUSH_ACCESS_TOKEN", "")
+MAX_MESSAGE_BYTES = 64 * 1024
+MAX_REQUESTS_PER_MINUTE = 20
+ALLOWED_INTENTS = {"fill_form", "reply_chat", "summarize", "explain", "assist_page"}
 
 # Privacy: Require explicit consent
 REQUIRE_CONSENT = os.getenv("HUSH_REQUIRE_CONSENT", "1") == "1"
@@ -149,6 +153,7 @@ async def call_api(prompt: str) -> str:
         ],
         "max_tokens": 200,
         "temperature": 0.2,
+        "options": {"rejectIfBusy": True},
     })
     resp.raise_for_status()
     return resp.json()["choices"][0]["message"]["content"].strip()
@@ -184,9 +189,38 @@ def parse(raw: str, intent: str) -> list:
 # ─── WebSocket Handler ───
 async def handle(ws):
     global consent_given
+    authenticated = not ACCESS_TOKEN
+    request_times: list[float] = []
     async for msg in ws:
+        if len(msg.encode("utf-8")) > MAX_MESSAGE_BYTES:
+            await ws.send(json.dumps({"ok": False, "error": "Request too large."}))
+            continue
         try: req = json.loads(msg)
-        except: continue
+        except json.JSONDecodeError:
+            await ws.send(json.dumps({"ok": False, "error": "Invalid JSON."}))
+            continue
+
+        if not authenticated:
+            if req.get("type") != "AUTH" or not secrets.compare_digest(str(req.get("token", "")), ACCESS_TOKEN):
+                await ws.close(code=1008, reason="Authentication required")
+                return
+            authenticated = True
+            await ws.send(json.dumps({"type": "AUTH_OK", "ok": True}))
+            continue
+
+        now = time.monotonic()
+        request_times = [t for t in request_times if now - t < 60]
+        if len(request_times) >= MAX_REQUESTS_PER_MINUTE:
+            await ws.send(json.dumps({"id": req.get("id", "?"), "suggestions": [], "ok": False,
+                                      "error": "Rate limit reached. Try again later."}))
+            continue
+        request_times.append(now)
+
+        intent = req.get("intent", "summarize")
+        if intent not in ALLOWED_INTENTS:
+            await ws.send(json.dumps({"id": req.get("id", "?"), "suggestions": [], "ok": False,
+                                      "error": "Unsupported operation."}))
+            continue
         
         # Handle consent command
         if req.get("type") == "CONSENT":
@@ -202,13 +236,14 @@ async def handle(ws):
             }))
             continue
         
-        prompt = build_prompt(req.get("context", {}), req.get("intent", "summarize"))
+        prompt = build_prompt(req.get("context", {}), intent)
         try:
             raw = await call_api(prompt)
-            sugg = parse(raw, req.get("intent", "summarize"))
+            sugg = parse(raw, intent)
         except Exception as e:
+            print(f"[Cloud] Upstream request failed: {e}")
             sugg = [{"fieldLabel": "Error", "fieldType": "text", "fieldId": "e",
-                     "suggestedValue": str(e), "confidence": "low"}]
+                     "suggestedValue": "The cloud model is temporarily unavailable.", "confidence": "low"}]
         await ws.send(json.dumps({"id": req.get("id", "?"), "suggestions": sugg, "ok": True}))
 
 # ─── Main ───

@@ -2,7 +2,7 @@
 
 **Last Updated:** July 2026  
 **Version:** 1.0.0  
-**Contact:** [GitHub Issues](https://github.com/yourusername/hush/issues)
+**Contact:** [GitHub Issues](https://github.com/lokeshpapana/hush/issues)
 
 ---
 
@@ -102,5 +102,5 @@ Changes posted to GitHub releases. No automatic updates without your action (Fir
 
 ## Contact
 
-GitHub Issues: https://github.com/yourusername/hush/issues  
+GitHub Issues: https://github.com/lokeshpapana/hush/issues
 Email: [your-email]
