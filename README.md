@@ -119,6 +119,10 @@ hush/
 └── LICENSE                 # MIT
 ```
 
+## Remote mode with Cloudflare
+
+See [cloudflare/README.md](cloudflare/README.md) for a guarded Cloudflare Tunnel setup. Remote mode requires consent, authentication, rate limits, and user review before website changes.
+
 ## Capabilities and limitations
 
 See [CAPABILITIES_AND_LIMITATIONS.md](CAPABILITIES_AND_LIMITATIONS.md) for supported modes, privacy behavior, and known limitations.
