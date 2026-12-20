@@ -131,8 +131,11 @@ cd extension && npm run build
 # Run local engine (Python 3.11+)
 cd sidecar && pip install -r requirements.txt && python lite.py
 
+# Run full local engine (downloads SmolLM2 360M on first run)
+python sidecar/main_transformers.py
+
 # Run cloud proxy
-cd sidecar && pip install -r requirements.txt && python cloud.py
+cd sidecar && pip install aiohttp websockets && python cloud.py
 ```
 
 ## 📋 Firefox AMO Submission
