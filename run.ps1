@@ -123,10 +123,10 @@ function Run-Sidecar {
         python main.py
         Pop-Location
     } else {
-        Write-Warn "ONNX model not found - starting the Transformers engine instead"
-        Write-Host "  The Transformers engine downloads SmolLM2 on its first run." -ForegroundColor Gray
+        Write-Warn "No local ONNX model found - starting the lightweight local engine"
+        Write-Host "  For internet-backed inference, use run_cloudflare.bat instead." -ForegroundColor Gray
         Push-Location $ProjectRoot
-        python "$SidecarDir\main_transformers.py"
+        python "$SidecarDir\lite.py"
         Pop-Location
     }
 }

@@ -1,11 +1,10 @@
 @echo off
-REM Hush Sidecar Runner (Transformers Edition)
-REM Uses SmolLM2 360M Instruct directly from HuggingFace - auto-downloads on first run
-REM No fine-tuning or ONNX conversion needed!
+REM Hush Sidecar Runner (lightweight local edition)
+REM Uses the smaller Lite engine by default. Use run_cloudflare.bat for remote inference.
 
 echo ============================================================
 echo   HUSH SIDECAR ENGINE  (Transformers Edition)
-echo   Model: SmolLM2 360M Instruct
+echo   Model: SmolLM2 135M Lite
 echo   On-Device AI · Zero Cloud
 echo ============================================================
 echo.
@@ -32,11 +31,11 @@ if %errorlevel% neq 0 (
 )
 
 echo [2/3] Starting Hush Engine on ws://127.0.0.1:9137
-echo        (First run downloads ~700MB model from HuggingFace)
+echo        (First run downloads the Lite model from HuggingFace)
 echo.
 
 REM Run the transformers version
-py -3.11 sidecar\main_transformers.py 2>&1 || py sidecar\main_transformers.py 2>&1
+py -3.11 sidecar\lite.py 2>&1 || py sidecar\lite.py 2>&1
 
 echo.
 echo [Hush Engine] Shutting down.

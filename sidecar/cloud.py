@@ -20,9 +20,9 @@ except ImportError as e:
 
 # ─── Config ───
 PORT = 9137
-MODEL = os.getenv("HUSH_MODEL", "gpt-4o")
-API_KEY = os.getenv("OPENAI_API_KEY")
-BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+MODEL = os.getenv("HUSH_MODEL", "@cf/meta/llama-3.1-8b-instruct")
+API_KEY = os.getenv("CLOUDFLARE_API_TOKEN") or os.getenv("OPENAI_API_KEY")
+BASE_URL = os.getenv("HUSH_BASE_URL") or os.getenv("OPENAI_BASE_URL", "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1")
 TIMEOUT = 60
 ACCESS_TOKEN = os.getenv("HUSH_ACCESS_TOKEN", "")
 MAX_MESSAGE_BYTES = 64 * 1024
@@ -153,6 +153,7 @@ async def call_api(prompt: str) -> str:
         ],
         "max_tokens": 200,
         "temperature": 0.2,
+        "options": {"rejectIfBusy": True},
     })
     resp.raise_for_status()
     return resp.json()["choices"][0]["message"]["content"].strip()
@@ -263,4 +264,3 @@ if __name__ == "__main__":
     try: asyncio.run(main())
     except KeyboardInterrupt: print("\n[Cloud] Bye.")
     finally: asyncio.run(client.aclose())
-

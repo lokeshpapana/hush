@@ -68,4 +68,3 @@ chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
 
 connect();
 console.log("[Hush Lite] Ready. Hotkey: Ctrl+Shift+H");
-

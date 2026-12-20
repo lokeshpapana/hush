@@ -79,4 +79,3 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 connect();
 chrome.runtime.onInstalled.addListener(() => console.log("[Hush] Installed. Run hush-engine to start."));
 console.log("[Hush] Background worker started.");
-
