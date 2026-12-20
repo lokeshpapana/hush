@@ -44,4 +44,4 @@
 - No persistent storage
 - No user identifiers
 - No analytics/telemetry
-- Open source: https://github.com/yourusername/hush
+- Open source: https://github.com/lokeshpapana/hush
