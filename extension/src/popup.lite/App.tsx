@@ -12,7 +12,10 @@ export default function App() {
   const [needsConsent, setNeedsConsent] = useState(false);
 
   useEffect(() => {
-    chrome.runtime.sendMessage({ type: "HUSH_STATUS" }, (r) => setConnected(r?.connected));
+    chrome.runtime.sendMessage({ type: "HUSH_STATUS" }, (r) => {
+      if (chrome.runtime.lastError) { setConnected(false); return; }
+      setConnected(Boolean(r?.connected));
+    });
     const l = (m: any) => { if (m.type === "HUSH_STATUS") setConnected(m.status === "connected"); };
     chrome.runtime.onMessage.addListener(l);
     return () => chrome.runtime.onMessage.removeListener(l);
@@ -45,8 +48,9 @@ export default function App() {
       const go = (ctx: any) => {
         const intents: Record<string, string> = { form: "fill_form", chat: "reply_chat", code: "explain", article: "summarize", unknown: "summarize" };
         chrome.runtime.sendMessage({ type: "HUSH_QUERY", intent: intents[ctx.detectedType] || "summarize", context: ctx }, (res) => {
+          if (chrome.runtime.lastError) { setStatus("error"); setError(chrome.runtime.lastError.message || "Extension connection failed"); return; }
+          if (res?.response?.needsConsent) { setNeedsConsent(true); setStatus("consent"); return; }
           if (res?.ok && res.response) {
-            if (res.response.needsConsent) { setNeedsConsent(true); setStatus("consent"); return; }
             setSuggestions(res.response.suggestions || []);
             setTiming(res.response.timingMs);
             setStatus(res.response.suggestions?.length ? "done" : "error");
@@ -55,9 +59,14 @@ export default function App() {
         });
       };
       chrome.tabs.sendMessage(tid, { type: "HUSH_EXTRACT" }, (r) => {
-        if (r?.ok) { go(r.context); return; }
+        const extractError = chrome.runtime.lastError;
+        if (!extractError && r?.ok) { go(r.context); return; }
         chrome.scripting.executeScript({ target: { tabId: tid }, files: ["src/content-script.js"] }, () => {
-          chrome.tabs.sendMessage(tid, { type: "HUSH_EXTRACT" }, (r2) => r2?.ok ? go(r2.context) : (setStatus("error"), setError("Cannot read page")));
+          if (chrome.runtime.lastError) { setStatus("error"); setError("Cannot read this page: " + chrome.runtime.lastError.message); return; }
+          chrome.tabs.sendMessage(tid, { type: "HUSH_EXTRACT" }, (r2) => {
+            if (chrome.runtime.lastError || !r2?.ok) { setStatus("error"); setError("Cannot read page"); return; }
+            go(r2.context);
+          });
         });
       });
     });

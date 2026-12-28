@@ -50,7 +50,7 @@ function broadcastStatus(status: string): void {
 
 // Message handlers
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg.type === "HUSH_GET_STATUS") { sendResponse({ connected: ws !== null && ws.readyState === WebSocket.OPEN }); return false; }
+  if (msg.type === "HUSH_GET_STATUS" || msg.type === "HUSH_STATUS") { sendResponse({ connected: ws !== null && ws.readyState === WebSocket.OPEN }); return false; }
   if (msg.type === "HUSH_QUERY") {
     send({ id: crypto.randomUUID(), intent: msg.intent, context: msg.context }, (resp) => { sendResponse({ ok: resp.ok, response: resp }); });
     return true;

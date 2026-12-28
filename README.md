@@ -69,9 +69,12 @@ run_cloud.bat
 ### From Source (Build Yourself)
 ```bash
 cd extension
-npm install
+npm ci
+npm run build:lite
+# Output: extension/dist-lite/
 npm run build
-# Output: extension/dist/
+# Output: extension/dist/ (full edition)
+npm run test:build
 ```
 
 ## 🏗 Architecture

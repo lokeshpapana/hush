@@ -23,10 +23,13 @@ jobs:
         run: cd extension && npm ci
 
       - name: Build Lite
-        run: cd extension && npx vite build --config vite.config.lite.ts
+        run: cd extension && npm run build:lite
 
       - name: Build Full
         run: cd extension && npm run build
+
+      - name: Verify build assets
+        run: cd extension && npm run test:build
 
       - name: Create release zips
         run: |
