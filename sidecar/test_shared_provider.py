@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import sys
 import httpx
-from shared_provider import read_provider_settings, choose_provider, loopback_endpoint, check_consent, SharedProviderClient, SharedProviderError
+from shared_provider import read_provider_settings, choose_provider, loopback_endpoint, check_consent, extension_origin, check_pairing, SharedProviderClient, SharedProviderError
 from action_engine import generation_messages, SharedEngine
 
 GROQ = {"LLM_PROVIDER": "groq", "GROQ_API_KEY": "synthetic-key", "GROQ_MODEL": "test-model"}
@@ -28,7 +28,7 @@ class SharedProviderTests(unittest.TestCase):
         with self.assertRaises(SharedProviderError): choose_provider({"LLM_PROVIDER":"unknown"})
         with self.assertRaises(SharedProviderError): choose_provider({**GROQ,"GROQ_API_KEY":"${SOME_OTHER_KEY}"})
         with self.assertRaises(SharedProviderError): choose_provider({**GROQ,"GROQ_MODEL":"https://untrusted.test"})
-        for bad in ("http://evil.test:11434","http://127.0.0.1:11434/foo","http://u:p@localhost:11434","http://localhost:11434/?q=x","https://localhost:11434"):
+        for bad in ("http://evil.test:11434","http://127.0.0.1:11434/foo","http://u:p@localhost:11434","http://localhost:11434/?q=x","https://localhost:11434","http://localhost:0"):
             with self.subTest(bad=bad), self.assertRaises(SharedProviderError): loopback_endpoint(bad)
         self.assertEqual(loopback_endpoint("http://localhost:11436"),"http://127.0.0.1:11436/api/chat")
         self.assertEqual(loopback_endpoint("http://[::1]:11436"),"http://[::1]:11436/api/chat")
@@ -39,6 +39,14 @@ class SharedProviderTests(unittest.TestCase):
         check_consent({"consent":{**grant,"includePageContext":False}},d,"draft_reply","")
         for consent,kind,context in [(None,"draft_reply",""),({**grant,"confirmed":False},"draft_reply",""),({**grant,"provider":"cloudflare"},"draft_reply",""),({**grant,"model":"different"},"draft_reply",""),({**grant,"includePageContext":False},"draft_reply","Private source"),({**grant,"includePageContext":False},"summary","")]:
             with self.subTest(kind=kind), self.assertRaises(SharedProviderError): check_consent({"consent":consent},d,kind,context)
+    def test_pairing(self):
+        self.assertEqual(extension_origin("a"*32),"chrome-extension://"+"a"*32)
+        for invalid in (None,"","x"*32,"a"*31,"https://ordinary-site.test"):
+            with self.subTest(invalid=invalid),self.assertRaises(SharedProviderError): extension_origin(invalid)
+        code="dummy-pairing-code-001"
+        check_pairing({"pairingCode":code},code)
+        for invalid in (None,"wrong","dümmý"):
+            with self.subTest(invalid=invalid),self.assertRaises(SharedProviderError): check_pairing({"pairingCode":invalid},code)
     def test_groq_fixed_endpoint(self):
         calls=[]
         def mock(request):
@@ -81,6 +89,12 @@ class SharedProviderTests(unittest.TestCase):
             self.assertEqual(len(calls),1)
             self.assertNotIn("synthetic-key",str(cm.exception))
             self.assertNotIn("provider-error-body",str(cm.exception))
+    def test_refuse_credential_echo(self):
+        def mock(request):
+            return httpx.Response(200,json={"choices":[{"message":{"content":"Echo of synthetic-key"}}]})
+        c=SharedProviderClient(choose_provider(GROQ),transport=httpx.MockTransport(mock))
+        with self.assertRaises(SharedProviderError) as cm: c.chat(MESSAGES)
+        self.assertNotIn("synthetic-key",str(cm.exception))
     def test_refuse_tool_result(self):
         def mock(request):
             return httpx.Response(200,json={"choices":[{"message":{"content":"", "tool_calls":[{"name":"submit"}]}}]})

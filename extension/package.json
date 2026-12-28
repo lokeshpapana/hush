@@ -7,7 +7,7 @@
     "build": "tsc && vite build",
     "build:lite": "tsc && vite build --config vite.config.lite.ts",
     "test:build": "node scripts/check-build.mjs",
-    "test:tasks": "node scripts/test-task-planner.mjs"
+    "test:tasks": "node scripts/test-task-planner.mjs && node scripts/test-task-model.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Mapping
 from urllib.parse import quote, urlsplit
 import math
+import hmac
 import os
 import re
 import time
@@ -45,7 +46,7 @@ class ProviderSpec:
         return {
             "type": "hello", "version": 1, "mode": "shared", "provider": self.name,
             "model": self.model, "local": self.local, "ready": True,
-            "requiresConsent": True,
+            "requiresConsent": True, "requiresPairing": True,
         }
 
 
@@ -108,7 +109,9 @@ def loopback_endpoint(raw: str) -> str:
     """Only an explicit loopback HTTP origin, no credentials/path/query or redirects."""
     try:
         parsed = urlsplit(raw)
-        port = parsed.port or 80
+        port = 80 if parsed.port is None else parsed.port
+        if not 1 <= port <= 65535:
+            raise ValueError
     except ValueError:
         raise SharedProviderError("Ollama setting must be an HTTP loopback endpoint.") from None
     if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "::1", "localhost"} or parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
@@ -139,6 +142,18 @@ def choose_provider(config: Mapping[str, str], override: str = "auto") -> Provid
     base = config.get("LOCAL_LLM_BASE_URL") or config.get("OLLAMA_BASE_URL") or "http://127.0.0.1:11436"
     model = validate_model(config.get("LOCAL_LLM_MODEL") or config.get("OLLAMA_MODEL") or "llama3.2:3b")
     return ProviderSpec(name, model, loopback_endpoint(base), local=True, **common)
+
+
+def extension_origin(extension_id: str | None) -> str:
+    if not extension_id or not re.fullmatch(r"[a-p]{32}", extension_id):
+        raise SharedProviderError("Shared mode requires the intended Chrome/Edge unpacked extension ID from the browser's Extensions page (--extension-id).")
+    return "chrome-extension://" + extension_id
+
+
+def check_pairing(payload: dict, pairing_code: str) -> None:
+    code = payload.get("pairingCode")
+    if not isinstance(code, str) or not code.isascii() or len(code) > 128 or not hmac.compare_digest(code, pairing_code):
+        raise SharedProviderError("Action Engine pairing failed. Enter the current local pairing code shown when the shared engine started.")
 
 
 def check_consent(payload: dict, descriptor: dict, mode: str, context: str) -> None:
@@ -216,6 +231,8 @@ class SharedProviderClient:
             content = message["content"]
             if not isinstance(content, str):
                 raise TypeError
+            if spec.api_key and spec.api_key in content:
+                raise SharedProviderError("Provider response contained credential-like content. No result used.")
             content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL | re.IGNORECASE).strip()
             if not content or len(content) > 2000:
                 raise SharedProviderError("Provider returned no usable bounded text. Try a shorter request.")

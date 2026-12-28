@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hush Lite — On-Device AI",
   "version": "1.0.0",
-  "description": "Ultra-light on-device AI. SmolLM2-135M. ~200MB RAM. Zero cloud.",
+  "description": "Browser actions and offline AI, with optional explicitly approved shared-provider generation.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": [],
   "background": { "service_worker": "src/background.ts", "type": "module" },

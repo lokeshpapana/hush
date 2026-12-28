@@ -6,6 +6,7 @@ export type EngineDescriptor = {
   model: string;
   local: boolean;
   requiresConsent: boolean;
+  requiresPairing: boolean;
 };
 export type ResultMethod = "local_model" | "local_model_extractive" | "extractive_fallback" | "shared_provider" | "provider_extractive";
 export type ModelResult = { text: string; model: string; method: ResultMethod; timingMs: number; engine: EngineDescriptor };
@@ -17,11 +18,11 @@ function parseDescriptor(reply: any): EngineDescriptor {
       !["smollm2", "groq", "cloudflare", "ollama"].includes(reply.provider)) {
     throw new Error("Unexpected Action Engine. No task or page data was sent; restart run_actions.bat.");
   }
-  const localMode = reply.mode === "local" && reply.provider === "smollm2" && reply.local === true && reply.requiresConsent === false;
+  const localMode = reply.mode === "local" && reply.provider === "smollm2" && reply.local === true && reply.requiresConsent === false && reply.requiresPairing === false;
   const sharedMode = reply.mode === "shared" && ["groq", "cloudflare", "ollama"].includes(reply.provider) &&
-    reply.local === (reply.provider === "ollama") && reply.requiresConsent === true;
+    reply.local === (reply.provider === "ollama") && reply.requiresConsent === true && reply.requiresPairing === true;
   if (!localMode && !sharedMode) throw new Error("Unknown engine destination. No task or page data was sent.");
-  return { mode: reply.mode, provider: reply.provider, model: reply.model, local: reply.local, requiresConsent: reply.requiresConsent };
+  return { mode: reply.mode, provider: reply.provider, model: reply.model, local: reply.local, requiresConsent: reply.requiresConsent, requiresPairing: reply.requiresPairing };
 }
 
 async function connectEngine(): Promise<{ socket: WebSocket; descriptor: EngineDescriptor }> {
@@ -58,17 +59,18 @@ export async function inspectEngine(): Promise<EngineDescriptor> {
 }
 
 function sameEngine(a: EngineDescriptor, b: EngineDescriptor): boolean {
-  return a.mode === b.mode && a.provider === b.provider && a.model === b.model && a.local === b.local && a.requiresConsent === b.requiresConsent;
+  return a.mode === b.mode && a.provider === b.provider && a.model === b.model && a.local === b.local && a.requiresConsent === b.requiresConsent && a.requiresPairing === b.requiresPairing;
 }
 
 export async function generateText(
   expected: EngineDescriptor, mode: ActionKind, instruction: string, context: string,
-  approval?: { confirmed: true; includePageContext: boolean },
+  approval?: { confirmed: true; includePageContext: boolean; pairingCode: string },
 ): Promise<ModelResult> {
   if (instruction.length > 2000 || context.length > 6000 || !instruction.trim()) throw new Error("Task exceeds the reviewed text limits.");
   if (expected.requiresConsent && (!approval?.confirmed || (!approval.includePageContext && context !== ""))) {
     throw new Error("Approve this provider and exact page-data scope before sending.");
   }
+  if (expected.requiresPairing && (!approval?.pairingCode || approval.pairingCode.length > 128)) throw new Error("Enter the current local Action Engine pairing code before sending.");
   const { socket, descriptor } = await connectEngine();
   if (!sameEngine(descriptor, expected)) {
     socket.close();
@@ -99,7 +101,7 @@ export async function generateText(
       }
     };
     const consent = descriptor.requiresConsent ? { confirmed: true, provider: descriptor.provider, model: descriptor.model, includePageContext: approval!.includePageContext } : undefined;
-    try { socket.send(JSON.stringify({ type: "generate", version: 1, mode, instruction, context, ...(consent ? { consent } : {}) })); }
+    try { socket.send(JSON.stringify({ type: "generate", version: 1, mode, instruction, context, ...(consent ? { consent, pairingCode: approval!.pairingCode } : {}) })); }
     catch { finish("Action Engine closed before the task could be delivered."); }
   });
 }

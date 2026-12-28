@@ -14,8 +14,8 @@
 .hush-task-eyebrow{color:#71d9bf;font-size:10px;letter-spacing:.07em;font-weight:700}
 .hush-task-form,.hush-task-card{display:flex;flex-direction:column;gap:7px}
 .hush-task-panel label{font-weight:650;font-size:12px;color:#d2d6de}
-.hush-task-panel textarea,.hush-task-panel select{width:100%;padding:9px;background:#1a212a;border:1px solid #3b4653;border-radius:8px;color:#f4f4f5;font:inherit;resize:vertical}
-.hush-task-panel textarea:focus,.hush-task-panel select:focus{outline:2px solid #36b399;outline-offset:1px}
+.hush-task-panel textarea,.hush-task-panel select,.hush-task-panel .hush-task-pairing{width:100%;padding:9px;background:#1a212a;border:1px solid #3b4653;border-radius:8px;color:#f4f4f5;font:inherit;resize:vertical}
+.hush-task-panel textarea:focus,.hush-task-panel select:focus,.hush-task-panel .hush-task-pairing:focus{outline:2px solid #36b399;outline-offset:1px}
 .hush-task-panel button.hush-task-primary{background:#0d806d;border-color:#159f89;color:white;font-weight:700}
 .hush-task-panel button.hush-task-primary:hover:not(:disabled){background:#0f9b84}
 .hush-task-chips,.hush-task-row{display:flex;flex-wrap:wrap;gap:6px}

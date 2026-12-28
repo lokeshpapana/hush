@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hush Lite — On-Device AI Assistant",
   "version": "1.0.0",
-  "description": "Privacy-first AI that fills forms, replies to chats, summarizes articles, and explains code — all 100% locally. Zero cloud, zero tracking.",
+  "description": "Browser actions and offline AI, with optional explicitly approved shared-provider generation.",
   "permissions": [
     "activeTab",
     "scripting"

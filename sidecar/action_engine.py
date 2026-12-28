@@ -3,12 +3,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 
-from shared_provider import (DEFAULT_AUTOML_CONFIG, SharedProviderClient, SharedProviderError, read_provider_settings, choose_provider, check_consent)
+from shared_provider import (DEFAULT_AUTOML_CONFIG, SharedProviderClient, SharedProviderError, read_provider_settings, choose_provider, check_consent, extension_origin, check_pairing)
 
 # The default offline engine never downloads model weights silently.
 os.environ["HF_HUB_OFFLINE"] = "1"
@@ -93,7 +95,7 @@ class LocalEngine:
         self.torch = self.tokenizer = self.model = None
 
     def descriptor(self):
-        return {"type": "hello", "version": 1, "mode": "local", "provider": "smollm2", "local": True, "model": self.model_id, "ready": True, "requiresConsent": False}
+        return {"type": "hello", "version": 1, "mode": "local", "provider": "smollm2", "local": True, "model": self.model_id, "ready": True, "requiresConsent": False, "requiresPairing": False}
 
     def load(self):
         import torch
@@ -141,11 +143,18 @@ class SharedEngine:
         return self.client.chat(generation_messages(mode, instruction, context))
 
 
-async def serve_model(engine: LocalEngine | SharedEngine, port: int):
+async def serve_model(engine: LocalEngine | SharedEngine, port: int, *, extension_id: str | None = None, pairing_code: str | None = None):
     from websockets.asyncio.server import serve
     from websockets.exceptions import ConnectionClosed
     lock = asyncio.Lock()
     descriptor = engine.descriptor()
+    if descriptor["mode"] == "shared":
+        origin = extension_origin(extension_id)
+        if not pairing_code or len(pairing_code) < 16 or len(pairing_code) > 128:
+            raise SharedProviderError("Shared mode requires a fresh local pairing code.")
+        origins = [origin]  # no ordinary web origins, other extension IDs or absent Origin
+    else:
+        origins = [re.compile(r"chrome-extension://[a-p]{32}"), re.compile(r"moz-extension://[a-z0-9-]+"), None]
 
     async def handle(ws):
         # The loopback descriptor identifies the actual configured model/destination.
@@ -161,6 +170,7 @@ async def serve_model(engine: LocalEngine | SharedEngine, port: int):
             try:
                 mode, instruction, context = validate(payload)
                 if descriptor["requiresConsent"]:
+                    check_pairing(payload, pairing_code)
                     check_consent(payload, descriptor, mode, context)
             except (ValueError, SharedProviderError) as exc:
                 await ws.send(json.dumps({"ok": False, "error": str(exc)}))
@@ -187,10 +197,13 @@ async def serve_model(engine: LocalEngine | SharedEngine, port: int):
             except Exception:
                 pass
 
-    # Normal web origins are refused. No Origin is accepted for local command-line
-    # tests; sender receives only local text generation, never page or file access.
-    origins = [re.compile(r"chrome-extension://[a-p]{32}"), re.compile(r"moz-extension://[a-z0-9-]+"), None]
-    async with serve(handle, "127.0.0.1", port, origins=origins, max_size=64 * 1024, compression=None):
+    # Offline mode permits local CLI tests; shared mode above accepts only the
+    # configured exact extension origin AND a secret per-process pairing code.
+    ws_logger = logging.getLogger("hush.action.websocket")
+    ws_logger.addHandler(logging.NullHandler())
+    ws_logger.propagate = False
+    ws_logger.setLevel(logging.CRITICAL)
+    async with serve(handle, "127.0.0.1", port, origins=origins, max_size=64 * 1024, compression=None, logger=ws_logger):
         print(f"Hush Action Engine READY ({descriptor['provider']} mode, loopback listener): ws://127.0.0.1:{port}", flush=True)
         await asyncio.Future()
 
@@ -200,8 +213,10 @@ def main():
     parser.add_argument("--port", type=int, default=9138)
     parser.add_argument("--shared-provider", nargs="?", const="auto", choices=["auto", "groq", "cloudflare", "ollama"], help="Use the existing AutoML provider settings instead of loading model weights.")
     parser.add_argument("--automl-config", type=Path, default=DEFAULT_AUTOML_CONFIG, help="Existing AutoML backend .env path; never copied.")
+    parser.add_argument("--extension-id", help="Intended Chrome/Edge unpacked extension ID (required for shared-provider generation).")
     parser.add_argument("--check", action="store_true", help="Offline synthetic inference, or configuration-only check for shared providers.")
     args = parser.parse_args()
+    pairing_code = None
     if args.shared_provider:
         try:
             spec = choose_provider(read_provider_settings(args.automl_config), args.shared_provider)
@@ -212,6 +227,13 @@ def main():
         if args.check:
             print("Configuration check only. No provider request sent.", flush=True)
             return
+        try:
+            extension_origin(args.extension_id)
+        except SharedProviderError as exc:
+            raise SystemExit(str(exc)) from None
+        pairing_code = secrets.token_urlsafe(18)
+        print("Enter this temporary pairing code only in your Hush Tasks popup. It expires when this engine stops:", flush=True)
+        print(pairing_code, flush=True)  # local operator console only; never part of provider request or descriptor
     else:
         engine = LocalEngine(args.model)
         print(f"Loading cached model {engine.model_id} (no network, CPU)...", flush=True)
@@ -225,7 +247,7 @@ def main():
             print(f"{method}: {result}", flush=True)
             return
     try:
-        asyncio.run(serve_model(engine, args.port))
+        asyncio.run(serve_model(engine, args.port, extension_id=args.extension_id, pairing_code=pairing_code))
     except KeyboardInterrupt:
         print("Hush Action Engine stopped.", flush=True)
 

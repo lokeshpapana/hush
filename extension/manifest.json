@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hush — On-Device AI Assistant",
   "version": "1.0.0",
-  "description": "Invisible on-device AI that fills forms, replies in chats, and summarizes — all locally, zero cloud.",
+  "description": "Browser actions and offline AI, with optional explicitly approved shared-provider generation.",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": [],
   "background": {

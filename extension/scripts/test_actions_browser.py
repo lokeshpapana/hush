@@ -132,7 +132,7 @@ def verify_origin_rejection():
         print("PASS local model refuses ordinary web origin", flush=True)
 
 
-def test_edition(pw, base_url, edition, with_model, channel, root):
+def test_edition(pw, base_url, edition, with_model, channel, root, browser_executable=None):
     source = ROOT / "extension" / ("dist-lite" if edition == "lite" else "dist")
     assert source.is_dir(), f"Build {edition} first."
     work = root / edition
@@ -148,7 +148,7 @@ def test_edition(pw, base_url, edition, with_model, channel, root):
     manifest["host_permissions"] = ["http://127.0.0.1/*"]
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     ctx = pw.chromium.launch_persistent_context(
-        str(work / "profile"), channel=channel, headless=True, accept_downloads=True,
+        str(work / "profile"), channel=channel if not browser_executable else None, executable_path=browser_executable, headless=True, accept_downloads=True,
         args=["--disable-extensions-except=" + str(extension), "--load-extension=" + str(extension),
               "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run"],
     )
@@ -302,6 +302,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--edition", choices=["lite", "full", "both"], default="both")
     parser.add_argument("--browser-channel", default="msedge" if os.name == "nt" else "chromium")
+    parser.add_argument("--browser-executable", help="Optional installed Chromium executable for a private test profile")
     parser.add_argument("--with-model", action="store_true")
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
@@ -316,7 +317,7 @@ def main():
                 if proc: verify_origin_rejection()
                 with sync_playwright() as pw:
                     for edition in editions:
-                        test_edition(pw, base_url, edition, args.with_model, args.browser_channel, root)
+                        test_edition(pw, base_url, edition, args.with_model, args.browser_channel, root, args.browser_executable)
             finally:
                 if proc:
                     proc.terminate()

@@ -54,6 +54,7 @@ export function TaskPanel() {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [target, setTarget] = useState("");
+  const [pairingCode, setPairingCode] = useState("");
   const [tableId, setTableId] = useState("");
   const [lastUndo, setLastUndo] = useState<UndoRef | null>(null);
   const [notice, setNotice] = useState("Tell Hush what to do on this page.");
@@ -192,7 +193,7 @@ export function TaskPanel() {
     });
   }
 
-  async function completeGeneration(page: BoundPage, request: Generation, source: string, engine: EngineDescriptor, approval?: { confirmed: true; includePageContext: boolean }) {
+  async function completeGeneration(page: BoundPage, request: Generation, source: string, engine: EngineDescriptor, approval?: { confirmed: true; includePageContext: boolean; pairingCode: string }) {
     await ensureTab(page.tabId);
     setNotice(engine.mode === "local" ? "Generating locally; no page data goes to a cloud provider." : `Generating via ${providerLabel(engine.provider)} using only the approved text.`);
     const result = await generateText(engine, request.mode, request.instruction, source, approval);
@@ -220,8 +221,10 @@ export function TaskPanel() {
     const approved = pending;
     if (!includePageContext && (approved.request.mode === "summary" || approved.request.mode === "explain")) throw new Error("This page analysis needs page text; use the offline engine if you don't want to share it.");
     const source = includePageContext ? approved.source : "";
+    const code = pairingCode.trim();
+    if (!code) throw new Error("Enter the temporary code from the shared Action Engine terminal.");
     resetTask(); // one approval, one request; any retry requires review again
-    await completeGeneration(approved.page, approved.request, source, approved.engine, { confirmed: true, includePageContext });
+    await completeGeneration(approved.page, approved.request, source, approved.engine, { confirmed: true, includePageContext, pairingCode: code });
   }
 
   function submit(event: FormEvent) { event.preventDefault(); if (command.trim()) run(command); }
@@ -266,12 +269,15 @@ export function TaskPanel() {
           <h2>Approve {providerLabel(pending.engine.provider)} for this task?</h2>
           <span className="hush-task-meta">{pending.engine.model} · {pending.engine.local ? "loopback provider" : "external provider (data leaves this PC)"}</span>
           <p>Uses the existing AutoML provider configuration. No local model weights. One approved request; provider quotas/charges may apply. No automatic fallback.</p>
+          <label htmlFor="hush-pairing-code">Temporary local pairing code (from engine terminal)</label>
+          <input id="hush-pairing-code" type="password" value={pairingCode} onChange={e => setPairingCode(e.target.value)} maxLength={128} autoComplete="off" spellCheck={false} placeholder="Pairing code" disabled={busy} className="hush-task-pairing" />
+          <p>The code is used only to pair this popup with the local engine and stays in popup memory.</p>
           <strong>Exact task text to send</strong><pre className="hush-task-output">{pending.request.instruction}</pre>
           <strong>Optional page text to send</strong>
           <pre className="hush-task-output">{pending.source || "(no visible page text)"}</pre>
           <p>Only choose page text if you are comfortable sharing the preview with {providerLabel(pending.engine.provider)}. Passwords or confidential visible information may still be present on a page; it is not guaranteed redacted.</p>
-          <button disabled={busy || pending.request.mode === "summary" || pending.request.mode === "explain"} onClick={() => void perform(() => approveProvider(false))}>Approve task only (no page text)</button>
-          <button className="hush-task-primary" disabled={busy || !pending.source.trim()} onClick={() => void perform(() => approveProvider(true))}>Approve task + page text</button>
+          <button disabled={busy || !pairingCode.trim() || pending.request.mode === "summary" || pending.request.mode === "explain"} onClick={() => void perform(() => approveProvider(false))}>Approve task only (no page text)</button>
+          <button className="hush-task-primary" disabled={busy || !pairingCode.trim() || !pending.source.trim()} onClick={() => void perform(() => approveProvider(true))}>Approve task + page text</button>
           <button disabled={busy} onClick={() => { resetTask(); report("Approval cancelled. No task or page text sent to the provider."); }}>Cancel provider request</button>
         </div>
       )}

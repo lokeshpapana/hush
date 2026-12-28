@@ -2,7 +2,7 @@
 
 > **Your screen's best-kept secret.** Action-first browser tasks; offline by default, optional approved shared-provider generation.
 
-Hush Lite is a privacy-first AI browser extension that helps you fill forms, reply to chats, summarize articles, and explain code — all running locally on your device using SmolLM2-135M (~200MB RAM, ~300MB download).
+Hush Lite is a privacy-first browser assistant for reviewed form edits, draft replies, page artifacts, summaries and explanations. Offline Tasks use cached SmolLM2 weights; optional shared-provider Tasks use an explicitly approved existing AutoML provider without loading local weights. The legacy Suggestions engine remains separate.
 
 ## Action-first prototype (Full and Lite)
 
@@ -22,14 +22,14 @@ Use the same already-configured AutoML provider without copying its keys, storin
 
 ```powershell
 run_actions.bat --shared-provider auto --check
-run_actions.bat --shared-provider auto
+run_actions.bat --shared-provider auto --extension-id YOUR_UNPACKED_EXTENSION_ID
 ```
 
-The first command checks existing configuration **without contacting the provider**. Auto selects AutoML's configured `LLM_PROVIDER`; you can also choose `groq`, `cloudflare`, or loopback-only `ollama` explicitly. No provider fallback, retry, or redirection is automatic. Server reads the existing sibling `ml-assistant-automl-project/backend/.env` at runtime (or specify the existing path with `--automl-config`); it retains only allowlisted provider settings and follows matching environment overrides. Missing credentials/configuration fail closed. On a new machine/install, run `py -3.11 -m pip install -r sidecar/requirements-action-shared.txt`; no Torch or Transformers dependency is needed for shared mode.
+The first command checks existing configuration **without contacting the provider**. For the second, copy the Hush extension ID (32 letters) from Chrome/Edge's Extensions page. Shared mode accepts only that exact Chrome/Edge extension origin, not other extensions, ordinary websites or clients with missing Origin. It generates a fresh local pairing code shown in the engine's terminal; enter it only in Hush's approval card. The code stays in popup memory, expires when the engine stops, and is not forwarded to the provider or stored on disk by the extension. Reopening the popup may require re-entering it. This provides an additional check against local clients spoofing the origin. Firefox shared mode remains outside this prototype. Auto selects AutoML's configured `LLM_PROVIDER`; you can also choose `groq`, `cloudflare`, or loopback-only `ollama` explicitly. No provider fallback, retry, or redirection is automatic. Server reads the existing sibling `ml-assistant-automl-project/backend/.env` at runtime (or specify the existing path with `--automl-config`); it retains only allowlisted provider settings and follows matching environment overrides. Missing credentials/configuration fail closed. On a new machine/install, run `py -3.11 -m pip install -r sidecar/requirements-action-shared.txt`; no Torch or Transformers dependency is needed for shared mode.
 
-For every model task, Hush first checks the actual configured provider/model without sending task/page text. A separate approval card previews the exact task text and optional bounded visible/selected page text. Choose **Approve task only (no page text)** or **Approve task + page text**. Summary/explanation require page context; use the offline engine if you do not want to share it. Cloudflare/Groq process approved data externally under their own terms and quotas, and there is no guarantee that visible page text is free of personal/confidential data. Local Ollama is restricted to loopback. Never copy cloud keys into Hush or commit them. Provider credentials are sent only to their corresponding fixed official API endpoint; they never appear in extension UI or logs. Deterministic tasks still work with no engine or provider request. To return to offline generation, stop the shared engine and restart `run_actions.bat` without arguments.
+For every model task, Hush first checks the actual configured provider/model without sending task/page text. A separate approval card asks for the current local pairing code and previews the exact task text and optional bounded visible/selected page text. Choose **Approve task only (no page text)** or **Approve task + page text**. Summary/explanation require page context; use the offline engine if you do not want to share it. Cloudflare/Groq process approved data externally under their own terms and quotas, and there is no guarantee that visible page text is free of personal/confidential data. Local Ollama is restricted to loopback. Never copy cloud keys into Hush or commit them. Provider credentials are sent only to their corresponding fixed official API endpoint; they never appear in extension UI or logs. Deterministic tasks still work with no engine or provider request. To return to offline generation, stop the shared engine and restart `run_actions.bat` without arguments.
 
-The current provider adapter has dummy-key mock transport checks and production Full/Lite builds verified. A live provider request is not required to verify the configuration and should only be made when you approve the exact task; no actual live cloud request has been used by these tests. Cloud-hosted workspaces do not receive the PC's provider key automatically. Configure an authorized secret source on that machine only if needed.
+The provider adapter has dummy-key HTTP mock, real loopback pairing/origin/consent-protocol, mocked browser-side WebSocket, and production Full/Lite build checks verified. A real shared-provider popup/browser test is supplied but remains pending because the private cloud test computer lacks a usable browser executable and the official test-browser download was denied. A live provider request should only be made when you approve the exact task; none was made by these tests. Cloud-hosted workspaces do not receive the PC's provider key automatically. Configure an authorized local secret source on that machine only if needed. No credentials were copied to the cloud checkout. On Linux/private cloud, after separately configuring an authorized local secret source, the corresponding launch is `python -B sidecar/action_engine.py --shared-provider auto --automl-config /path/to/authorized/settings.env --extension-id YOUR_UNPACKED_EXTENSION_ID`.
 
 ### Example requests
 
@@ -56,10 +56,14 @@ npm run test:build
 npm run test:tasks
 cd ..
 py -3.11 -B sidecar/test_action_engine.py
+py -3.11 -B sidecar/test_shared_provider.py
+py -3.11 -B sidecar/test_shared_provider_protocol.py
 py -3.11 -B extension/scripts/test_actions_browser.py --edition both --with-model
+# Pending real-popup acceptance; uses dummy key and mock provider only:
+py -3.11 -B extension/scripts/test_shared_provider_browser.py --edition both
 ```
 
-The browser harness uses the actual built popups in isolated, temporary Edge profiles, a synthetic localhost page, and a temporary copy granting only that fixture host permission (headless programmatic popup invocation can't emulate the toolbar's real activeTab grant). Production manifests retain their activeTab + scripting permissions with no pregranted hosts; model connectivity is restricted to local WebSocket ports. The harness checks actual DOM changes/readbacks, undo, refusal of unsafe or stale writes, downloads and real offline cached inference, not just text output. With no cached model, omit `--with-model` to run deterministic browser tests. Manual toolbar/hotkey activation and broad real-site compatibility still require acceptance checks.
+The local-action browser harness (previous offline prototype branch verified on the PC) uses the actual built popups in isolated, temporary Edge profiles, a synthetic localhost page, and a temporary copy granting only that fixture host permission (headless programmatic popup invocation can't emulate the toolbar's real activeTab grant). Production manifests retain their activeTab + scripting permissions with no pregranted hosts; model connectivity is restricted to local WebSocket ports. The harness checks actual DOM changes/readbacks, undo, refusal of unsafe or stale writes, downloads and real offline cached inference, not just text output. With no cached model, omit `--with-model` to run deterministic browser tests. Manual toolbar/hotkey activation and broad real-site compatibility still require acceptance checks.
 
 ## ✨ Features
 
@@ -83,7 +87,7 @@ The browser harness uses the actual built popups in isolated, temporary Edge pro
 
 ## 🚀 Quick Start
 
-### Option A: Local AI (Maximum Privacy)
+### Option A: Legacy Suggestions local engine (separate from Tasks)
 
 ```bash
 # 1. Start the local AI engine (downloads ~300MB model on first run)
@@ -103,7 +107,7 @@ run_lite.bat
 set HUSH_API_KEY=sk-xxx
 set HUSH_API_URL=https://api.openai.com/v1   # or http://localhost:11434/v1 for Ollama
 
-# Start legacy cloud proxy (historical redaction/consent design; not verified here)
+# Start legacy cloud proxy (historical redaction/consent design; not verified here; do not use on private pages until checked)
 run_cloud.bat
 
 # Install same extension
@@ -135,6 +139,8 @@ npm run test:build
 ```
 
 ## 🏗 Architecture
+
+Tasks: extension command/preview → deterministic active-tab action, or loopback Action Engine (port 9138) → offline local model or per-task-approved shared provider. Model text never directly executes browser tools. The diagram below is the separate legacy Suggestions path (port 9137).
 
 ```
 ┌─────────────────┐     WebSocket      ┌──────────────────┐
@@ -170,10 +176,13 @@ hush/
 │   └── dist-lite/                 # Built extension (load this)
 ├── sidecar/                # Python inference engine
 │   ├── lite.py               # Local: SmolLM2-135M via Transformers
-│   ├── cloud.py              # Cloud: OpenAI-compatible API + PII redaction
+│   ├── action_engine.py      # Tasks: offline or approved shared-provider generation
+│   ├── shared_provider.py    # Reuse allowlisted AutoML settings on server only
+│   ├── cloud.py              # Legacy cloud design; redaction/consent not verified
 │   └── requirements.txt
 ├── finetune/               # One-time LoRA training (optional)
-├── run_lite.bat            # Start local engine (Windows)
+├── run_actions.bat         # Start Tasks engine (Windows)
+├── run_lite.bat            # Start legacy Suggestions engine (Windows)
 ├── run_cloud.bat           # Start cloud proxy (Windows)
 ├── hush-lite-firefox-v1.0.0.zip  # Firefox AMO package
 └── LICENSE                 # MIT
