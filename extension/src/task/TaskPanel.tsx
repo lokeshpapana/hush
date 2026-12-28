@@ -1,14 +1,16 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { planTask, resolveAssignments } from "./planner";
-import { generateLocal } from "./model";
+import { inspectEngine, generateText, providerLabel, type EngineDescriptor, type ResultMethod } from "./model";
 import type { ActionKind, ExportReceipt, Mutation, Receipt, Snapshot } from "./types";
 import "./task.css";
 
 type BoundPage = { tabId: number; snapshot: Snapshot };
+type Generation = { mode: ActionKind; instruction: string; saveRequested?: boolean };
 type Pending =
   | { kind: "fill"; page: BoundPage; mutations: Mutation[] }
   | { kind: "tables"; page: BoundPage }
-  | { kind: "generated"; page: BoundPage; text: string; mode: ActionKind; model?: string; method?: string; timingMs?: number };
+  | { kind: "provider"; page: BoundPage; engine: EngineDescriptor; request: Generation; source: string }
+  | { kind: "generated"; page: BoundPage; text: string; mode: ActionKind; model: string; method: ResultMethod; timingMs: number; engine: EngineDescriptor };
 type UndoRef = { tabId: number; undoId: string };
 type Entry = { who: "You" | "Hush"; text: string };
 
@@ -98,7 +100,7 @@ export function TaskPanel() {
   }
 
   async function applyPending() {
-    if (!pending || pending.kind === "tables") throw new Error("No reviewed edits to apply.");
+    if (!pending || (pending.kind !== "fill" && pending.kind !== "generated")) throw new Error("No reviewed edits to apply.");
     let mutations: Mutation[];
     if (pending.kind === "fill") mutations = pending.mutations;
     else {
@@ -177,24 +179,49 @@ export function TaskPanel() {
         setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`); return;
       }
       if ((plan.mode === "summary" || plan.mode === "explain") && !source.trim()) throw new Error("No visible page text to use.");
-      setNotice("Generating locally; no page data goes to a cloud provider…");
       const generationInstruction = plan.saveRequested ? plan.instruction.replace(/\s+(?:and\s+)?(?:save|download|export)(?:\s+.*)?$/i, "").trim() || "Summarize this page." : plan.instruction;
-      const result = await generateLocal(plan.mode, generationInstruction, source);
-      if (plan.mode === "draft_reply" || plan.mode === "draft_text") {
-        const matches = page.snapshot.fields.filter(f => /\b(message|reply|comment|feedback|response|description)\b/i.test(f.label));
-        if (matches.length === 1) setTarget(matches[0].id);
+      const generation = { mode: plan.mode, instruction: generationInstruction, saveRequested: plan.saveRequested };
+      setNotice("Checking the Action Engine destination without sending task or page text.");
+      const engine = await inspectEngine();
+      if (engine.requiresConsent) {
+        setPending({ kind: "provider", page, engine, request: generation, source });
+        report(`Approval required for ${providerLabel(engine.provider)}. No task or page text sent to the provider.`);
+        return;
       }
-      setPending({ kind: "generated", page, text: result.text, mode: plan.mode, model: result.model, method: result.method, timingMs: result.timingMs });
-      if (plan.saveRequested) {
-        await ensureTab(page.tabId);
-        const name = safeName(page.snapshot.title, plan.mode + ".txt");
-        download(result.text, name, "text/plain;charset=utf-8");
-        const detail = `${result.text.length} characters prepared locally via ${result.method === "extractive_fallback" ? "source extraction (model draft not grounded)" : "local model"}. Review file accuracy; check browser Downloads.`;
-        setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`);
-      } else {
-        report(plan.mode.startsWith("draft") ? "Local draft ready. Apply text after review, copy it, or save it. Hush will not click Send." : result.method === "extractive_fallback" ? "Local model draft was not source-grounded. Source extract ready to review/save instead." : "Local model result ready. Review and save or copy the artifact.");
-      }
+      await completeGeneration(page, generation, source, engine);
     });
+  }
+
+  async function completeGeneration(page: BoundPage, request: Generation, source: string, engine: EngineDescriptor, approval?: { confirmed: true; includePageContext: boolean }) {
+    await ensureTab(page.tabId);
+    setNotice(engine.mode === "local" ? "Generating locally; no page data goes to a cloud provider." : `Generating via ${providerLabel(engine.provider)} using only the approved text.`);
+    const result = await generateText(engine, request.mode, request.instruction, source, approval);
+    if (request.mode === "draft_reply" || request.mode === "draft_text") {
+      const matches = page.snapshot.fields.filter(f => /\b(message|reply|comment|feedback|response|description)\b/i.test(f.label));
+      if (matches.length === 1) setTarget(matches[0].id);
+    }
+    setPending({ kind: "generated", page, text: result.text, mode: request.mode, model: result.model, method: result.method, timingMs: result.timingMs, engine: result.engine });
+    const locationLabel = result.engine.mode === "local" ? "locally" : `via ${providerLabel(result.engine.provider)}`;
+    if (request.saveRequested) {
+      await ensureTab(page.tabId);
+      const name = safeName(page.snapshot.title, request.mode + ".txt");
+      download(result.text, name, "text/plain;charset=utf-8");
+      const detail = `${result.text.length} characters prepared ${locationLabel}${result.method === "extractive_fallback" ? " (source extract; model draft not grounded)" : ""}. Review file accuracy; check browser Downloads.`;
+      setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`);
+    } else {
+      const prefix = result.engine.mode === "local" ? "Local" : providerLabel(result.engine.provider);
+      report(request.mode.startsWith("draft") ? `${prefix} draft ready. Apply text after review, copy it, or save it. Hush will not click Send.` :
+        result.method === "extractive_fallback" ? `${prefix} draft was not source-grounded. Source extract ready to review/save instead.` : `${prefix} model result ready. Review and save or copy.`);
+    }
+  }
+
+  async function approveProvider(includePageContext: boolean) {
+    if (!pending || pending.kind !== "provider") throw new Error("No provider approval pending.");
+    const approved = pending;
+    if (!includePageContext && (approved.request.mode === "summary" || approved.request.mode === "explain")) throw new Error("This page analysis needs page text; use the offline engine if you don't want to share it.");
+    const source = includePageContext ? approved.source : "";
+    resetTask(); // one approval, one request; any retry requires review again
+    await completeGeneration(approved.page, approved.request, source, approved.engine, { confirmed: true, includePageContext });
   }
 
   function submit(event: FormEvent) { event.preventDefault(); if (command.trim()) run(command); }
@@ -234,11 +261,25 @@ export function TaskPanel() {
           <button className="hush-task-primary" disabled={!tableId || busy} onClick={() => void perform(() => exportOne(pending.page, tableId))}>Export selected CSV</button>
         </div>
       )}
+      {pending?.kind === "provider" && (
+        <div className="hush-task-card" aria-label="Provider approval">
+          <h2>Approve {providerLabel(pending.engine.provider)} for this task?</h2>
+          <span className="hush-task-meta">{pending.engine.model} · {pending.engine.local ? "loopback provider" : "external provider (data leaves this PC)"}</span>
+          <p>Uses the existing AutoML provider configuration. No local model weights. One approved request; provider quotas/charges may apply. No automatic fallback.</p>
+          <strong>Exact task text to send</strong><pre className="hush-task-output">{pending.request.instruction}</pre>
+          <strong>Optional page text to send</strong>
+          <pre className="hush-task-output">{pending.source || "(no visible page text)"}</pre>
+          <p>Only choose page text if you are comfortable sharing the preview with {providerLabel(pending.engine.provider)}. Passwords or confidential visible information may still be present on a page; it is not guaranteed redacted.</p>
+          <button disabled={busy || pending.request.mode === "summary" || pending.request.mode === "explain"} onClick={() => void perform(() => approveProvider(false))}>Approve task only (no page text)</button>
+          <button className="hush-task-primary" disabled={busy || !pending.source.trim()} onClick={() => void perform(() => approveProvider(true))}>Approve task + page text</button>
+          <button disabled={busy} onClick={() => { resetTask(); report("Approval cancelled. No task or page text sent to the provider."); }}>Cancel provider request</button>
+        </div>
+      )}
       {pending?.kind === "generated" && (
         <div className="hush-task-card">
           <h2>{isDraft ? "Review draft" : "Review result"}</h2>
           <p>Source: {pending.page.snapshot.title || "reviewed page"}</p>
-          <span className="hush-task-meta">{pending.model} · {pending.timingMs} ms · {pending.method === "extractive_fallback" ? "Source extract fallback" : pending.method === "local_model_extractive" ? "Model-selected source sentences" : "Local model draft"}</span>
+          <span className="hush-task-meta">{providerLabel(pending.engine.provider)} · {pending.model} · {pending.timingMs} ms · {pending.method === "extractive_fallback" ? "Source extract fallback" : pending.method.endsWith("extractive") ? "Model-selected source sentences" : pending.engine.mode === "local" ? "Local model draft" : "Approved provider draft"}</span>
           <pre className="hush-task-output">{pending.text}</pre>
           {isDraft && pending.page.snapshot.fields.length > 0 && (
             <>
@@ -260,7 +301,7 @@ export function TaskPanel() {
       {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p></div>}
       {lastUndo && <button disabled={busy} onClick={() => void perform(undoLast)}>Undo last edit</button>}
       {entries.length > 0 && <details className="hush-task-log"><summary>Task history</summary>{entries.map((e, i) => <p key={i}><strong>{e.who}:</strong> {e.text}</p>)}</details>}
-      <footer>Local text generation uses run_actions.bat. No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>
+      <footer>Offline generation uses run_actions.bat; approved shared providers require --shared-provider. No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 # 🥷 Hush Lite — On-Device AI Assistant
 
-> **Your screen's best-kept secret.** Ultra-light, 100% local, zero cloud.
+> **Your screen's best-kept secret.** Action-first browser tasks; offline by default, optional approved shared-provider generation.
 
 Hush Lite is a privacy-first AI browser extension that helps you fill forms, reply to chats, summarize articles, and explain code — all running locally on your device using SmolLM2-135M (~200MB RAM, ~300MB download).
 
@@ -15,6 +15,21 @@ The extension now opens in **Tasks** mode. Give one request and get a reviewed p
 3. Open an ordinary webpage and click Hush or invoke Ctrl+Shift+H. Text edits and file exports work without an engine. For AI summaries, explanations and drafts, run `run_actions.bat` first and wait for **Hush Action Engine READY**.
 
 The Action Engine uses the already cached SmolLM2-360M-Instruct local model by default. It binds only to `127.0.0.1:9138` and loads cached weights with offline mode enforced. To use the already cached smaller model instead, run `run_actions.bat --model lite`. On a new machine, install the action-engine dependencies explicitly (`py -3.11 -m pip install -r sidecar/requirements-action.txt`) and cache the chosen model before launching; this PC already has both models cached. If the model is missing, the engine stops rather than silently downloading or falling back to cloud. The separate legacy Suggestions engine stays on port 9137.
+
+### Lightweight shared-provider mode (optional)
+
+Use the same already-configured AutoML provider without copying its keys, storing them in the extension, or loading Torch/model weights. From the Hush project root on the Windows PC:
+
+```powershell
+run_actions.bat --shared-provider auto --check
+run_actions.bat --shared-provider auto
+```
+
+The first command checks existing configuration **without contacting the provider**. Auto selects AutoML's configured `LLM_PROVIDER`; you can also choose `groq`, `cloudflare`, or loopback-only `ollama` explicitly. No provider fallback, retry, or redirection is automatic. Server reads the existing sibling `ml-assistant-automl-project/backend/.env` at runtime (or specify the existing path with `--automl-config`); it retains only allowlisted provider settings and follows matching environment overrides. Missing credentials/configuration fail closed. On a new machine/install, run `py -3.11 -m pip install -r sidecar/requirements-action-shared.txt`; no Torch or Transformers dependency is needed for shared mode.
+
+For every model task, Hush first checks the actual configured provider/model without sending task/page text. A separate approval card previews the exact task text and optional bounded visible/selected page text. Choose **Approve task only (no page text)** or **Approve task + page text**. Summary/explanation require page context; use the offline engine if you do not want to share it. Cloudflare/Groq process approved data externally under their own terms and quotas, and there is no guarantee that visible page text is free of personal/confidential data. Local Ollama is restricted to loopback. Never copy cloud keys into Hush or commit them. Provider credentials are sent only to their corresponding fixed official API endpoint; they never appear in extension UI or logs. Deterministic tasks still work with no engine or provider request. To return to offline generation, stop the shared engine and restart `run_actions.bat` without arguments.
+
+The current provider adapter has dummy-key mock transport checks and production Full/Lite builds verified. A live provider request is not required to verify the configuration and should only be made when you approve the exact task; no actual live cloud request has been used by these tests. Cloud-hosted workspaces do not receive the PC's provider key automatically. Configure an authorized secret source on that machine only if needed.
 
 ### Example requests
 
@@ -60,10 +75,10 @@ The browser harness uses the actual built popups in isolated, temporary Edge pro
 
 | Claim | Proof |
 |-------|-------|
-| **Zero network calls** | WebSocket bound to `127.0.0.1:9137` only |
-| **Model runs on-device** | ONNX Runtime / Transformers, CPU inference |
-| **No telemetry** | No analytics, no crash reporting, no account |
-| **Nothing stored** | Session-only, forgets on tab close |
+| **Offline Tasks: no cloud model traffic** | Cached local model; listener bound to `127.0.0.1:9138`; no silent downloads. |
+| **Offline Tasks model runs on-device** | Transformers CPU inference. Shared provider mode instead uses the approved destination. |
+| **Tasks telemetry** | No analytics/account or task-text logging in the prototype. External approved providers have their own terms. |
+| **Tasks session data** | Popup-local task history and review state; explicit file downloads persist. |
 | **Open source** | MIT license — every claim verifiable |
 
 ## 🚀 Quick Start
@@ -81,14 +96,14 @@ run_lite.bat
 # 3. Press Ctrl+Shift+H on any page
 ```
 
-### Option B: Cloud API (With Protections)
+### Option B: Legacy Suggestions Cloud API (existing, not validated by action prototype)
 
 ```bash
 # Set your API key (OpenAI-compatible)
 set HUSH_API_KEY=sk-xxx
 set HUSH_API_URL=https://api.openai.com/v1   # or http://localhost:11434/v1 for Ollama
 
-# Start cloud proxy (PII redaction + consent required)
+# Start legacy cloud proxy (historical redaction/consent design; not verified here)
 run_cloud.bat
 
 # Install same extension

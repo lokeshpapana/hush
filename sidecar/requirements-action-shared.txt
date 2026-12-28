@@ -1,0 +1,4 @@
+# Lightweight optional provider adapter; no Torch or Transformers required.
+python-dotenv
+httpx
+websockets>=14
