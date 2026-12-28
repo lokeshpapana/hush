@@ -1,9 +1,10 @@
+import { TaskShell } from "../task/TaskPanel";
 import { useState, useEffect, useCallback } from "react";
 
 type Suggestion = { fieldLabel: string; fieldType: string; fieldId: string; suggestedValue: string | number };
 type Status = "idle" | "thinking" | "done" | "error" | "consent";
 
-export default function App() {
+function LegacyApp() {
   const [status, setStatus] = useState<Status>("idle");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [timing, setTiming] = useState<number | null>(null);
@@ -133,3 +134,4 @@ export default function App() {
     </div>
   );
 }
+export default function App() { return <TaskShell legacy={<LegacyApp />} />; }

@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "build:lite": "tsc && vite build --config vite.config.lite.ts",
-    "test:build": "node scripts/check-build.mjs"
+    "test:build": "node scripts/check-build.mjs",
+    "test:tasks": "node scripts/test-task-planner.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

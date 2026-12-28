@@ -32,6 +32,6 @@
     "128": "icons/icon.svg"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:9137"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:9137 ws://127.0.0.1:9138"
   }
 }

@@ -1,0 +1,277 @@
+import { useState, type FormEvent, type ReactNode } from "react";
+import { planTask, resolveAssignments } from "./planner";
+import { generateLocal } from "./model";
+import type { ActionKind, ExportReceipt, Mutation, Receipt, Snapshot } from "./types";
+import "./task.css";
+
+type BoundPage = { tabId: number; snapshot: Snapshot };
+type Pending =
+  | { kind: "fill"; page: BoundPage; mutations: Mutation[] }
+  | { kind: "tables"; page: BoundPage }
+  | { kind: "generated"; page: BoundPage; text: string; mode: ActionKind; model?: string; method?: string; timingMs?: number };
+type UndoRef = { tabId: number; undoId: string };
+type Entry = { who: "You" | "Hush"; text: string };
+
+async function activeTab(): Promise<number> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (typeof tab?.id !== "number") throw new Error("No active browser tab.");
+  return tab.id;
+}
+
+async function scanPage(): Promise<BoundPage> {
+  const tabId = await activeTab();
+  let reply: { ok: boolean; snapshot?: Snapshot; error?: string } | undefined;
+  try { reply = await chrome.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" }); } catch { /* inject once */ }
+  if (!reply?.ok) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["src/content-script.js"] });
+      reply = await chrome.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" });
+    } catch { throw new Error("Hush cannot read this browser page. Open a regular webpage and retry."); }
+  }
+  if (!reply?.ok || !reply.snapshot) throw new Error(reply?.error || "Could not scan the active page.");
+  if (await activeTab() !== tabId) throw new Error("Active tab changed during scan. Retry.");
+  return { tabId, snapshot: reply.snapshot };
+}
+
+function safeName(title: string, suffix: string): string {
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 54);
+  return `hush-${slug || "page"}-${suffix}`;
+}
+
+function download(text: string, name: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement("a");
+  link.href = url; link.download = name;
+  document.body.appendChild(link);
+  link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+export function TaskPanel() {
+  const [command, setCommand] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [target, setTarget] = useState("");
+  const [tableId, setTableId] = useState("");
+  const [lastUndo, setLastUndo] = useState<UndoRef | null>(null);
+  const [notice, setNotice] = useState("Tell Hush what to do on this page.");
+  const [error, setError] = useState(false);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [lastExport, setLastExport] = useState<{ name: string; detail: string } | null>(null);
+
+  function log(who: Entry["who"], text: string) {
+    setEntries(old => [...old.slice(-5), { who, text: text.slice(0, 300) }]);
+  }
+  function report(text: string, failed = false) {
+    setNotice(text); setError(failed); log("Hush", text);
+  }
+  function resetTask() { setPending(null); setTarget(""); setTableId(""); }
+
+  async function ensureTab(tabId: number) {
+    if (await activeTab() !== tabId) throw new Error("The reviewed tab is no longer active. Return to it and retry.");
+  }
+
+  async function exportOne(page: BoundPage, selected: string) {
+    await ensureTab(page.tabId);
+    const receipt: ExportReceipt = await chrome.tabs.sendMessage(page.tabId, { type: "HUSH_TASK_EXPORT", snapshotId: page.snapshot.id, tableId: selected });
+    if (!receipt?.ok || !receipt.text) throw new Error(receipt?.error || "Table export failed.");
+    await ensureTab(page.tabId);
+    const name = safeName(page.snapshot.title, selected + ".csv");
+    download(receipt.text, name, "text/csv;charset=utf-8");
+    const detail = `${receipt.rows} rows${receipt.truncated ? " (bounded preview; some data omitted)" : ""}. Check browser Downloads.`;
+    setLastExport({ name, detail }); resetTask(); report(`Download requested: ${name}. ${detail}`);
+  }
+
+  async function saveGenerated() {
+    if (!pending || pending.kind !== "generated") throw new Error("No generated artifact to save.");
+    await ensureTab(pending.page.tabId);
+    const name = safeName(pending.page.snapshot.title, pending.mode + ".txt");
+    download(pending.text, name, "text/plain;charset=utf-8");
+    const detail = `${pending.text.length} characters. Check browser Downloads.`;
+    setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`);
+  }
+
+  async function copyGenerated() {
+    if (!pending || pending.kind !== "generated") throw new Error("No generated text to copy.");
+    await navigator.clipboard.writeText(pending.text);
+    report(`Copied ${pending.text.length} characters to clipboard.`);
+  }
+
+  async function applyPending() {
+    if (!pending || pending.kind === "tables") throw new Error("No reviewed edits to apply.");
+    let mutations: Mutation[];
+    if (pending.kind === "fill") mutations = pending.mutations;
+    else {
+      if (pending.mode !== "draft_reply" && pending.mode !== "draft_text") throw new Error("This result is an artifact, not a page edit.");
+      if (!target) throw new Error("Choose a reviewed editable field first.");
+      mutations = [{ fieldId: target, value: pending.text }];
+    }
+    await ensureTab(pending.page.tabId);
+    const result: Receipt = await chrome.tabs.sendMessage(pending.page.tabId, {
+      type: "HUSH_TASK_APPLY", snapshotId: pending.page.snapshot.id, mutations,
+    });
+    if (!result?.ok || result.applied < 1 || !result.undoId) throw new Error(result?.error || "No verified field changes.");
+    setLastUndo({ tabId: pending.page.tabId, undoId: result.undoId });
+    resetTask(); report(`Applied and verified ${result.applied} field${result.applied === 1 ? "" : "s"}. Hush did not click Submit or Send. Undo is available.`);
+  }
+
+  async function undoLast() {
+    if (!lastUndo) throw new Error("No current edit to undo.");
+    await ensureTab(lastUndo.tabId);
+    const result: Receipt = await chrome.tabs.sendMessage(lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
+    if (!result?.ok) throw new Error(result?.error || "Undo failed; inspect the page.");
+    setLastUndo(null); resetTask(); report(`Restored and verified ${result.applied} field${result.applied === 1 ? "" : "s"}.`);
+  }
+
+  async function perform(action: () => void | Promise<void>) {
+    if (busy) return;
+    setBusy(true); setError(false);
+    try { await action(); }
+    catch (e) { report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
+    finally { setBusy(false); }
+  }
+
+  function run(raw: string) {
+    if (busy) return;
+    const request = raw.trim();
+    log("You", request); setCommand("");
+    void perform(async () => {
+      const plan = planTask(request);
+      if (plan.kind === "control") {
+        if (plan.name === "apply") return applyPending();
+        if (plan.name === "undo") return undoLast();
+        if (plan.name === "copy") return copyGenerated();
+        if (pending?.kind === "tables") {
+          if (!tableId) throw new Error("Choose a table before exporting.");
+          return exportOne(pending.page, tableId);
+        }
+        return saveGenerated();
+      }
+      resetTask(); setLastExport(null);
+      if (plan.kind === "unknown") throw new Error(plan.reason);
+      setNotice("Reading the active page…");
+      const page = await scanPage();
+      if (plan.kind === "fill") {
+        const result = resolveAssignments(page.snapshot, plan.assignments);
+        if (result.error) throw new Error(result.error + (page.snapshot.fields.length ? " Available fields: " + page.snapshot.fields.map(f => f.label).join(", ").slice(0, 250) : " No eligible text fields."));
+        setPending({ kind: "fill", page, mutations: result.mutations });
+        report(`Ready to edit ${result.mutations.length} field${result.mutations.length === 1 ? "" : "s"} on ${page.snapshot.title || "this page"}. Review and apply.`);
+        return;
+      }
+      if (plan.kind === "table") {
+        const tables = page.snapshot.tables;
+        const selected = plan.choice !== undefined ? tables[plan.choice - 1] : tables.length === 1 ? tables[0] : undefined;
+        if (selected) return exportOne(page, selected.id);
+        if (!tables.length || plan.choice !== undefined) throw new Error("Requested table not found. No download created.");
+        setPending({ kind: "tables", page }); setTableId(tables[0].id);
+        report(`Found ${tables.length} tables. Choose the one to export.`);
+        return;
+      }
+      const source = page.snapshot.selectedText || page.snapshot.pageText;
+      if (plan.kind === "page_text") {
+        if (!source.trim()) throw new Error("No visible page or selected text found.");
+        const name = safeName(page.snapshot.title, "text.txt");
+        await ensureTab(page.tabId);
+        download(source, name, "text/plain;charset=utf-8");
+        const detail = `${source.length} characters${source.length >= 5999 ? " (bounded source; more may exist)" : ""}. Check browser Downloads.`;
+        setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`); return;
+      }
+      if ((plan.mode === "summary" || plan.mode === "explain") && !source.trim()) throw new Error("No visible page text to use.");
+      setNotice("Generating locally; no page data goes to a cloud provider…");
+      const generationInstruction = plan.saveRequested ? plan.instruction.replace(/\s+(?:and\s+)?(?:save|download|export)(?:\s+.*)?$/i, "").trim() || "Summarize this page." : plan.instruction;
+      const result = await generateLocal(plan.mode, generationInstruction, source);
+      if (plan.mode === "draft_reply" || plan.mode === "draft_text") {
+        const matches = page.snapshot.fields.filter(f => /\b(message|reply|comment|feedback|response|description)\b/i.test(f.label));
+        if (matches.length === 1) setTarget(matches[0].id);
+      }
+      setPending({ kind: "generated", page, text: result.text, mode: plan.mode, model: result.model, method: result.method, timingMs: result.timingMs });
+      if (plan.saveRequested) {
+        await ensureTab(page.tabId);
+        const name = safeName(page.snapshot.title, plan.mode + ".txt");
+        download(result.text, name, "text/plain;charset=utf-8");
+        const detail = `${result.text.length} characters prepared locally via ${result.method === "extractive_fallback" ? "source extraction (model draft not grounded)" : "local model"}. Review file accuracy; check browser Downloads.`;
+        setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`);
+      } else {
+        report(plan.mode.startsWith("draft") ? "Local draft ready. Apply text after review, copy it, or save it. Hush will not click Send." : result.method === "extractive_fallback" ? "Local model draft was not source-grounded. Source extract ready to review/save instead." : "Local model result ready. Review and save or copy the artifact.");
+      }
+    });
+  }
+
+  function submit(event: FormEvent) { event.preventDefault(); if (command.trim()) run(command); }
+
+  const isDraft = pending?.kind === "generated" && (pending.mode === "draft_reply" || pending.mode === "draft_text");
+  return (
+    <section className="hush-task-panel" aria-label="Hush tasks">
+      <header><span className="hush-task-eyebrow">ACTION PROTOTYPE · LOCAL FIRST</span><h1>What should Hush do?</h1><p>One request. A real page edit or a usable file, with a receipt.</p></header>
+      <form onSubmit={submit} className="hush-task-form">
+        <label htmlFor="hush-task-command">Task</label>
+        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3} maxLength={2000}
+          placeholder="Fill Feedback with Clear and practical examples." disabled={busy}
+          onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (command.trim()) run(command); } }} />
+        <button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : "Do task"}</button>
+      </form>
+      <div className="hush-task-chips" aria-label="Quick actions">
+        <button onClick={() => run("Export table")} disabled={busy}>Export table</button>
+        <button onClick={() => run("Summarize this page")} disabled={busy}>Summarize</button>
+        <button onClick={() => run("Save page text")} disabled={busy}>Save text</button>
+        <button onClick={() => setCommand("Draft a reply ")} disabled={busy}>Draft reply</button>
+      </div>
+      <p role={error ? "alert" : "status"} className={"hush-task-notice" + (error ? " hush-task-error" : "")}>{notice}</p>
+      {pending?.kind === "fill" && (
+        <div className="hush-task-card">
+          <h2>Review edits</h2><p>Review the exact replacement text. Hush never clicks Submit or Send, but a website may autosave or react to field edits.</p>
+          {pending.mutations.map(m => <div className="hush-task-item" key={m.fieldId}><strong>{pending.page.snapshot.fields.find(f => f.id === m.fieldId)?.label}{pending.page.snapshot.fields.find(f => f.id === m.fieldId)?.blank ? "" : " (replace existing text)"}</strong><pre>{m.value}</pre></div>)}
+          <button className="hush-task-primary" disabled={busy} onClick={() => void perform(applyPending)}>Apply reviewed edits</button>
+          <button disabled={busy} onClick={() => { resetTask(); report("Preview cancelled. No changes made."); }}>Cancel</button>
+        </div>
+      )}
+      {pending?.kind === "tables" && (
+        <div className="hush-task-card">
+          <label htmlFor="hush-table">Choose table</label>
+          <select id="hush-table" value={tableId} onChange={e => setTableId(e.target.value)} disabled={busy}>
+            {pending.page.snapshot.tables.map(t => <option key={t.id} value={t.id}>{t.label} ({t.rows} rows, {t.columns} columns){t.truncated ? " · bounded" : ""}</option>)}
+          </select>
+          <button className="hush-task-primary" disabled={!tableId || busy} onClick={() => void perform(() => exportOne(pending.page, tableId))}>Export selected CSV</button>
+        </div>
+      )}
+      {pending?.kind === "generated" && (
+        <div className="hush-task-card">
+          <h2>{isDraft ? "Review draft" : "Review result"}</h2>
+          <p>Source: {pending.page.snapshot.title || "reviewed page"}</p>
+          <span className="hush-task-meta">{pending.model} · {pending.timingMs} ms · {pending.method === "extractive_fallback" ? "Source extract fallback" : pending.method === "local_model_extractive" ? "Model-selected source sentences" : "Local model draft"}</span>
+          <pre className="hush-task-output">{pending.text}</pre>
+          {isDraft && pending.page.snapshot.fields.length > 0 && (
+            <>
+              <p>Website scripts may autosave or react to this edit. Hush will not click Send or Submit.</p>
+              <label htmlFor="hush-target">Insert into a text field</label>
+              <select id="hush-target" value={target} disabled={busy} onChange={e => setTarget(e.target.value)}>
+                <option value="">Choose a field</option>
+                {pending.page.snapshot.fields.map(f => <option key={f.id} value={f.id}>{f.label}{f.blank ? "" : " (replace existing text)"}</option>)}
+              </select>
+              <button className="hush-task-primary" disabled={!target || busy} onClick={() => void perform(applyPending)}>Apply draft (not send)</button>
+            </>
+          )}
+          <div className="hush-task-row">
+            <button disabled={busy} onClick={() => void perform(saveGenerated)}>Save file</button>
+            <button disabled={busy} onClick={() => void perform(copyGenerated)}>Copy</button>
+          </div>
+        </div>
+      )}
+      {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p></div>}
+      {lastUndo && <button disabled={busy} onClick={() => void perform(undoLast)}>Undo last edit</button>}
+      {entries.length > 0 && <details className="hush-task-log"><summary>Task history</summary>{entries.map((e, i) => <p key={i}><strong>{e.who}:</strong> {e.text}</p>)}</details>}
+      <footer>Local text generation uses run_actions.bat. No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>
+    </section>
+  );
+}
+
+export function TaskShell({ legacy }: { legacy: ReactNode }) {
+  const [mode, setMode] = useState<"task" | "legacy">("task");
+  return <div className="hush-task-shell">
+    <nav aria-label="Hush mode">
+      <button aria-pressed={mode === "task"} onClick={() => setMode("task")}>Tasks</button>
+      <button aria-pressed={mode === "legacy"} onClick={() => setMode("legacy")}>Suggestions</button>
+    </nav>
+    {mode === "task" ? <TaskPanel /> : legacy}
+  </div>;
+}

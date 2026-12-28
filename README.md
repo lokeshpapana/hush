@@ -4,6 +4,48 @@
 
 Hush Lite is a privacy-first AI browser extension that helps you fill forms, reply to chats, summarize articles, and explain code — all running locally on your device using SmolLM2-135M (~200MB RAM, ~300MB download).
 
+## Action-first prototype (Full and Lite)
+
+The extension now opens in **Tasks** mode. Give one request and get a reviewed page edit or an actual file download, not just a chat answer. The original **Suggestions** mode is still available.
+
+### Start on this PC
+
+1. Build (if there are no current outputs): from `extension`, run `npm ci` then `npm run build:lite` (or `npm run build` for Full).
+2. Open `chrome://extensions` or `edge://extensions`, turn on Developer mode, and select **Load unpacked**. Choose **extension/dist-lite** (or **extension/dist** for Full).
+3. Open an ordinary webpage and click Hush or invoke Ctrl+Shift+H. Text edits and file exports work without an engine. For AI summaries, explanations and drafts, run `run_actions.bat` first and wait for **Hush Action Engine READY**.
+
+The Action Engine uses the already cached SmolLM2-360M-Instruct local model by default. It binds only to `127.0.0.1:9138` and loads cached weights with offline mode enforced. To use the already cached smaller model instead, run `run_actions.bat --model lite`. On a new machine, install the action-engine dependencies explicitly (`py -3.11 -m pip install -r sidecar/requirements-action.txt`) and cache the chosen model before launching; this PC already has both models cached. If the model is missing, the engine stops rather than silently downloading or falling back to cloud. The separate legacy Suggestions engine stays on port 9137.
+
+### Example requests
+
+| Request | Observable result |
+|---|---|
+| `Fill Feedback with Clear and practical examples` | Shows the exact field and replacement. **Apply reviewed edits** then verifies the actual page field. **Undo last edit** restores it if it has not since changed. |
+| `Set Subject to Workshop note; fill Feedback with Great examples` | Preview and verify both exact-value edits together. No model needed. |
+| `Export table` | Downloads an actual CSV from the one visible table, or asks you to choose if multiple tables exist. |
+| `Save page text` | Downloads selected text (if any) or bounded visible page text. |
+| `Summarize this page in one sentence and save it` | Real local LLM generation, then a downloadable text artifact and receipt, with the result visible for accuracy review. |
+| `Draft a reply saying I can attend at 3 PM` | Real local draft. Choose a uniquely reviewed text/message field and apply it, or copy/save it. Hush does not click Send. |
+
+You can type `apply`, `undo`, `save`, or `copy` for the current reviewed result. Hush refuses ambiguous targets, sensitive/hidden/read-only fields, stale document/tab edits, and unsupported actions such as sending, submitting, signing in, or buying. Website scripts can still react to text-field modifications or autosave; review before applying on a live site. Outputs are bounded (60 eligible fields, 20 tables, 500 rows per table, visible source up to 6,000 characters; the model source is further token-bounded). Results may be incomplete on dynamic sites, embedded frames, irregular tables, and unfamiliar pages. Model text is a draft/summary requiring accuracy review, not proof of task success. Summary output is deliberately extractive: the local model selects complete source sentences, and an ungrounded draft is replaced by a clearly labeled first-source-sentences fallback rather than a hallucinated claim. A download receipt means the browser was asked to save; check Downloads for the actual file. Popup history/undo is session-only; closing or switching modes may lose the UI receipt.
+
+### Verify the prototype
+
+From the project root on the test PC:
+
+```powershell
+cd extension
+npm run build:lite
+npm run build
+npm run test:build
+npm run test:tasks
+cd ..
+py -3.11 -B sidecar/test_action_engine.py
+py -3.11 -B extension/scripts/test_actions_browser.py --edition both --with-model
+```
+
+The browser harness uses the actual built popups in isolated, temporary Edge profiles, a synthetic localhost page, and a temporary copy granting only that fixture host permission (headless programmatic popup invocation can't emulate the toolbar's real activeTab grant). Production manifests retain their activeTab + scripting permissions with no pregranted hosts; model connectivity is restricted to local WebSocket ports. The harness checks actual DOM changes/readbacks, undo, refusal of unsafe or stale writes, downloads and real offline cached inference, not just text output. With no cached model, omit `--with-model` to run deterministic browser tests. Manual toolbar/hotkey activation and broad real-site compatibility still require acceptance checks.
+
 ## ✨ Features
 
 | Feature | Description |

@@ -1,3 +1,4 @@
+import { TaskShell } from "../task/TaskPanel";
 import { useState, useEffect, useCallback } from "react";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -5,7 +6,7 @@ import ThinkingIndicator from "./components/ThinkingIndicator";
 import SuggestionCard from "./components/SuggestionCard";
 import type { HushStatus, Suggestion, PageContext } from "../lib/types";
 
-export default function App() {
+function LegacyApp() {
   const [status, setStatus] = useState<HushStatus>("idle");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [timingMs, setTimingMs] = useState<number | null>(null);
@@ -122,3 +123,5 @@ export default function App() {
     </div>
   );
 }
+
+export default function App() { return <TaskShell legacy={<LegacyApp />} />; }

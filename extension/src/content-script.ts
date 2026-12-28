@@ -5,6 +5,7 @@
 // ═══════════════════════════════════════════════════════════
 
 import type { PageContext, FormField, Form, ChatMessage } from "./lib/types";
+import { registerTaskHandlers } from "./task/dom";
 
 export function extractPageContext(isLocal = false): PageContext {
   const ctx: PageContext = {
@@ -208,3 +209,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "HUSH_EXTRACT") { sendResponse({ ok: true, context: extractPageContext() }); return true; }
   if (message.type === "HUSH_AUTOFILL") { sendResponse({ ok: true, ...autoFillForm(message.suggestions) }); return true; }
 });
+
+// Action-first task handling is separate from legacy suggestions.
+registerTaskHandlers();
