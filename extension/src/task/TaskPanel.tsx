@@ -180,8 +180,7 @@ export function TaskPanel() {
         setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`); return;
       }
       if ((plan.mode === "summary" || plan.mode === "explain") && !source.trim()) throw new Error("No visible page text to use.");
-      const generationInstruction = plan.saveRequested ? plan.instruction.replace(/\s+(?:and\s+)?(?:save|download|export)(?:\s+.*)?$/i, "").trim() || "Summarize this page." : plan.instruction;
-      const generation = { mode: plan.mode, instruction: generationInstruction, saveRequested: plan.saveRequested };
+      const generation = { mode: plan.mode, instruction: plan.instruction, saveRequested: plan.saveRequested };
       setNotice("Checking the Action Engine destination without sending task or page text.");
       const engine = await inspectEngine();
       if (engine.requiresConsent) {

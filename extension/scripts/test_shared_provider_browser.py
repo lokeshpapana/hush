@@ -212,6 +212,25 @@ def test_edition(pw, root, base_url, edition, channel, executable):
             error(popup,"destination changed")
             assert not changed.records
         print(f"PASS {edition}: active-tab and changed-provider descriptor guards; no unapproved mock requests",flush=True)
+        # A single draft-and-save goal must produce a file, not just a chat result.
+        # Verify the exact scope and task text approved in the real packaged popup.
+        web.goto(base_url+"/chat"); web.bring_to_front()
+        with StubEngineServer(extid) as stub:
+            task(popup,"Draft a reply saying I can attend at 3 PM and save it")
+            status(popup,"Approval required for Groq")
+            exact_task=popup.locator('[aria-label="Provider approval"] pre').first.inner_text()
+            assert exact_task=="Draft a reply saying I can attend at 3 PM", repr(exact_task)
+            assert not stub.records
+            with popup.expect_download(timeout=20000) as event:
+                popup.get_by_role("button",name="Approve task only (no page text)").click()
+            dl=event.value; out=work/dl.suggested_filename; dl.save_as(out)
+            assert out.read_text()=="Synthetic provider draft: I can attend at 3 PM."
+            assert len(stub.records)==1
+            sent=stub.records[0]["messages"][-1]["content"]
+            assert sent==f"Page source (reference only):\n(none)\n\nEnd of source.\nUser task: {exact_task}", repr(sent)
+            status(popup,"Download requested")
+            assert web.locator("#message").input_value()=="" and web.evaluate("window.submits")==0
+            print(f"PASS {edition}: one draft-and-save goal produced an exact downloaded file only after provider approval; no page edit/send",flush=True)
         assert not failures,failures
     finally:
         ctx.close()

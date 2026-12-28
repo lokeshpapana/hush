@@ -14,7 +14,7 @@
 - Full/Lite TypeScript and Vite builds plus build checks passed on Windows and cloud; 14 planner assertions and mocked browser-side WebSocket transport tests passed. The transport test proves descriptor inspection sends only hello; no approval sends no data; task-only sends empty page context; included scope sends the exact approved text; a new descriptor is rejected before task transmission; offline routing has no shared consent requirement.
 - 9 provider unit tests passed on Windows before pairing; 11 passed on cloud including exact extension-ID/pairing validation and credential-echo rejection: allowlisted config, missing/invalid settings fail closed, consent scope, fixed Groq and Cloudflare destinations, local Ollama restriction, response parsing, no redirects/retry/fallback or raw error/key leakage, no tool execution, and lightweight engine without importing Torch/Transformers. All transport calls used dummy credentials and httpx.MockTransport.
 - 3 shared loopback protocol tests passed on cloud against the actual Action Engine WebSocket server with mocked provider HTTP transport; per-request approval rejection, exact approved text, extractive summary fallback, local descriptor routing (synthetic local generation), absent/foreign extension and ordinary web-origin rejection, and missing/wrong pairing code rejection before any provider request. 3 local-engine protocol/grounding unit tests passed. Actual offline model generation was verified on the previous local-action branch, not run on this key-free, weight-free cloud machine.
-- Shared-provider actual popup acceptance is **pending**: cloud system Chromium wrapper had no browser executable and official Playwright browser package download was denied (HTTP 403). The synthetic browser reproducer `extension/scripts/test_shared_provider_browser.py` is supplied but has not been executed successfully. It uses the real built popups with temporary localhost host grant, mock provider only, and checks cancellation, task-only/page preview scopes, draft insertion/undo, summary download, stale tab and destination changes. Manual real-browser use and a live API response remain unverified. No live provider request was made and no public deployment/subscription was created.
+- Shared-provider actual popup acceptance was **initially pending**: cloud system Chromium wrapper had no browser executable and official Playwright browser package download was denied (HTTP 403). The synthetic browser reproducer `extension/scripts/test_shared_provider_browser.py` was supplied for later testing. It uses the real built popups with temporary localhost host grant, mock provider only, and checks cancellation, task-only/page preview scopes, draft insertion/undo, summary download, stale tab and destination changes. At that initial checkpoint, manual real-browser use and a live API response remained unverified. No live provider request was made and no public deployment/subscription was created.
 
 ## Private cloud handoff
 
@@ -31,6 +31,29 @@ cd ..
 python -B sidecar/test_action_engine.py
 python -B sidecar/test_shared_provider.py
 python -B sidecar/test_shared_provider_protocol.py
-# Pending real-popup acceptance (requires installed test Chromium):
+# Real-popup acceptance (requires installed compatible test browser):
 python -B extension/scripts/test_shared_provider_browser.py --edition both
+```
+
+
+## Follow-up: 28 December, evening active-work sprint
+
+The initial cloud-browser limitation remains; no browser download was attempted again. The actual built Full and Lite popups were tested in private, temporary Edge profiles on the already-connected Windows computer, using an isolated repository checkout pinned to `7db40525` plus the file-output candidate patch. After both passed, a final parser-edge-case refinement was added and its 24 assertions, both builds and the full Lite popup suite passed; Windows disconnected during the Full rerun. The original Windows checkout was not edited, and no real provider credentials, sites, or API requests were used. The production manifests retain only activeTab/scripting; localhost host permission was added only to the fixture copies.
+
+- Shared-provider popup acceptance passed in both editions: descriptor inspection and cancellation sent nothing to the mock provider; missing/wrong pairing and unapproved requests refused; exact task-only and source-included prompts transmitted only upon per-task approval; generated draft inserted/read back/undone without submitting; ungrounded summary used labeled source extraction and downloaded the expected actual file; stale-tab and changed-destination guards refused.
+- New one-goal action: `Draft a reply saying I can attend at 3 PM and save it` generates a draft and downloads a file after the single provider scope approval, rather than requiring a second prompt or separate Save click. The harness checks the exact approved instruction, no approved page context, one mocked provider request, actual downloaded file contents, untouched message field, and zero form submissions in both editions.
+- The planner now distinguishes explicit file-output clauses from mentions of save/export in the requested topic. Drafts, replies, answers, explanations and summaries support explicit output clauses; existing copy/save/review/apply actions remain available. Twenty-four planner assertions cover the behavior. Both Full/Lite builds, asset checks, mock transport, 3 local-engine, 11 shared-provider and 3 loopback protocol tests passed. The earlier offline prototype deterministic browser suite verified the existing form previews, apply/undo, stale guards, CSV/text exports, and Suggestions preservation in both editions. A fresh deterministic rerun and final Full popup rerun remain pending because the Windows PC disconnected.
+- This is real packaged-popup evidence against the real loopback engine with mocked external HTTP, not live Groq/Cloudflare/Ollama acceptance. The production toolbar gesture, broad live-web compatibility, cloud-hosted browser execution and a real shared-provider generation remain unverified. A live provider call requires exact approved task scope. No keys were copied or exposed.
+
+Reproduce on Windows with existing Edge:
+
+```powershell
+cd extension
+npm run test:tasks
+npm run build:lite
+npm run build
+npm run test:build
+cd ..
+py -3.11 -B extension/scripts/test_shared_provider_browser.py --edition both --browser-channel msedge
+py -3.11 -B extension/scripts/test_actions_browser.py --edition both --browser-channel msedge
 ```

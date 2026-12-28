@@ -2,6 +2,20 @@ import type { Field, Mutation, Plan, Snapshot } from "./types";
 
 const cleanLabel = (s: string) => s.trim().replace(/^["']|["']$/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+// Treat file creation as an explicit output action, not a word anywhere in the topic.
+// E.g. "Explain how to save a page" is not a request to create a file.
+function modelPlan(mode: Extract<Plan, { kind: "model" }>["mode"], text: string): Plan {
+  const trailingExport = /(?:[;,\n]\s*|\s+(?:and(?:\s+then)?|then)\s+)(?:please\s+)?(?:save|download|export)(?:\s+(?:it|this|that|the\s+(?:draft|summary|result|answer|response|text)))?(?:\s+(?:as|to)\s+(?:a\s+)?(?:plain\s+)?(?:text|txt)(?:\s+file)?)?\s*[.!?]?$/i;
+  const textFile = /\s+as\s+(?:a\s+)?(?:downloadable\s+)?(?:plain\s+)?(?:text|txt)\s+file\s*[.!?]?$/i;
+  const withoutExport = text.replace(trailingExport, "");
+  // Plain "as a text file" is often part of an explanation/question's topic.
+  // Require "downloadable" or an explicit save action for those modes.
+  const fileOutput = mode === "draft_text" || mode === "draft_reply" || mode === "summary" ||
+    /\bas\s+(?:a\s+)?downloadable\s+(?:plain\s+)?(?:text|txt)\s+file\s*[.!?]?$/i.test(withoutExport);
+  const instruction = (fileOutput ? withoutExport.replace(textFile, "") : withoutExport).trim();
+  return { kind: "model", mode, instruction: instruction || text, saveRequested: !!instruction && instruction !== text };
+}
+
 export function planTask(raw: string): Plan {
   const text = raw.trim().replace(/^(?:(?:can|could|would) you|i need you to|i want you to)\s+/i, "");
   if (!text) return { kind: "unknown", reason: "Enter one task, or choose a quick action." };
@@ -29,11 +43,11 @@ export function planTask(raw: string): Plan {
     return { kind: "table", choice: selection ? Number(selection[1]) : undefined };
   }
   if (/^(?:please\s+)?(?:extract|save|download|export)\s+(?:the\s+)?(?:page|article|selected|visible)\s+(?:text|content)\b/i.test(text)) return { kind: "page_text" };
-  if (/\b(?:summari[sz]e|summary)\b/i.test(text)) return { kind: "model", mode: "summary", instruction: text, saveRequested: /\b(?:save|download|export)\b/i.test(text) };
-  if (/\bexplain\b/i.test(text)) return { kind: "model", mode: "explain", instruction: text, saveRequested: /\b(?:save|download|export)\b/i.test(text) };
-  if (/^(?:please\s+)?(?:draft|compose|write|prepare)\b.*\b(?:reply|response|message)\b/i.test(text)) return { kind: "model", mode: "draft_reply", instruction: text };
-  if (/^(?:please\s+)?(?:draft|compose|write|prepare)\b/i.test(text)) return { kind: "model", mode: "draft_text", instruction: text };
-  if (/^(?:please\s+)?(?:what|where|when|why|who|how|which|can you explain|answer)\b/i.test(text)) return { kind: "model", mode: "answer", instruction: text };
+  if (/\b(?:summari[sz]e|summary)\b/i.test(text)) return modelPlan("summary", text);
+  if (/\bexplain\b/i.test(text)) return modelPlan("explain", text);
+  if (/^(?:please\s+)?(?:draft|compose|write|prepare)\b.*\b(?:reply|response|message)\b/i.test(text)) return modelPlan("draft_reply", text);
+  if (/^(?:please\s+)?(?:draft|compose|write|prepare)\b/i.test(text)) return modelPlan("draft_text", text);
+  if (/^(?:please\s+)?(?:what|where|when|why|who|how|which|can you explain|answer)\b/i.test(text)) return modelPlan("answer", text);
   return { kind: "unknown", reason: 'Try "Fill Feedback with Great workshop", "Draft a reply...", "Summarize this page", or "Export table".' };
 }
 
