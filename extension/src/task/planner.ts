@@ -19,7 +19,7 @@ function modelPlan(mode: Extract<Plan, { kind: "model" }>["mode"], text: string)
 export function planTask(raw: string): Plan {
   const text = raw.trim().replace(/^(?:(?:can|could|would) you|i need you to|i want you to)\s+/i, "");
   if (!text) return { kind: "unknown", reason: "Enter one task, or choose a quick action." };
-  if (text.length > 2000) return { kind: "unknown", reason: "Keep requests under 2,000 characters." };
+  if (Array.from(text).length > 2000) return { kind: "unknown", reason: "Keep requests under 2,000 characters." };
   const control = text.toLowerCase().replace(/[.!]$/, "");
   if (["apply", "undo", "save", "copy"].includes(control)) {
     return { kind: "control", name: control as "apply" | "undo" | "save" | "copy" };
@@ -64,7 +64,7 @@ export function resolveAssignments(snapshot: Snapshot, assignments: { label: str
     const field = matchField(snapshot, assignment.label);
     if (!field) return { mutations: [], error: `No unique editable field named "${assignment.label}". No changes made.` };
     if (mutations.some(m => m.fieldId === field.id)) return { mutations: [], error: "Each field may appear only once. No changes made." };
-    if (!assignment.value || assignment.value.length > 2000) return { mutations: [], error: "Use a nonempty value of at most 2,000 characters. No changes made." };
+    if (!assignment.value || Array.from(assignment.value).length > 2000) return { mutations: [], error: "Use a nonempty value of at most 2,000 characters. No changes made." };
     mutations.push({ fieldId: field.id, value: assignment.value });
   }
   return { mutations };

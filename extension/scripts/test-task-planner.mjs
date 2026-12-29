@@ -43,3 +43,12 @@ assert.ok(resolveAssignments(unicodeSnapshot,[{label:"!!!",value:"no"}]).error);
 assert.deepEqual(resolveAssignments(unicodeSnapshot,planTask('Fill "Reply to visitor" with Hello').assignments).mutations,[{fieldId:"separator",value:"Hello"}]);
 assert.deepEqual(resolveAssignments(unicodeSnapshot,planTask('Fill "A=B" with Hello').assignments).mutations,[{fieldId:"equals",value:"Hello"}]);
 console.log("Unicode label and quoted separator regressions passed (4 assertions).");
+
+const boundary="a".repeat(1999)+"😀";
+assert.deepEqual(resolveAssignments(snapshot,[{label:"Feedback",value:boundary}]).mutations,[{fieldId:"first",value:boundary}]);
+assert.ok(resolveAssignments(snapshot,[{label:"Feedback",value:boundary+"b"}]).error);
+const prefix="Fill Feedback with ";
+const command=prefix+"a".repeat(1999-prefix.length)+"😀";
+assert.equal(planTask(command).kind,"fill");
+assert.equal(planTask(command+"b").kind,"unknown");
+console.log("Unicode command and reviewed-value cap regressions passed.");

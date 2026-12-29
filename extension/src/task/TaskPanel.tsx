@@ -237,7 +237,7 @@ export function TaskPanel() {
       <header><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></header>
       <form onSubmit={submit} className="hush-task-form">
         <label htmlFor="hush-task-command">Task</label>
-        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3} maxLength={2000}
+        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3} maxLength={4000}
           placeholder="Fill Feedback with Clear and practical examples." disabled={busy}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (command.trim()) run(command); } }} />
         <button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : "Do task"}</button>

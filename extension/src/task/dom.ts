@@ -158,7 +158,7 @@ async function applyInternal(snapshotId: string, mutations: Mutation[]): Promise
   const ids = new Set<string>();
   const changes: Undo["changes"] = [];
   for (const m of mutations) {
-    if (!m || typeof m.fieldId !== "string" || typeof m.value !== "string" || !m.value.trim() || m.value.length > 2000 || ids.has(m.fieldId)) return fail("Invalid or duplicate field edit.");
+    if (!m || typeof m.fieldId !== "string" || typeof m.value !== "string" || !m.value.trim() || Array.from(m.value).length > 2000 || ids.has(m.fieldId)) return fail("Invalid or duplicate field edit.");
     const target = active.targets.get(m.fieldId);
     if (!target || !targetStillValid(target) || target.original !== valueOf(target.element)) return fail("A reviewed field disappeared or changed. Nothing applied.");
     if (target.element instanceof HTMLInputElement && /[\r\n]/.test(m.value)) return fail("Single-line field cannot contain a line break.");

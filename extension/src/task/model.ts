@@ -66,7 +66,7 @@ export async function generateText(
   expected: EngineDescriptor, mode: ActionKind, instruction: string, context: string,
   approval?: { confirmed: true; includePageContext: boolean; pairingCode: string },
 ): Promise<ModelResult> {
-  if (instruction.length > 2000 || context.length > 6000 || !instruction.trim()) throw new Error("Task exceeds the reviewed text limits.");
+  if (Array.from(instruction).length > 2000 || context.length > 6000 || !instruction.trim()) throw new Error("Task exceeds the reviewed text limits.");
   if (expected.requiresConsent && (!approval?.confirmed || (!approval.includePageContext && context !== ""))) {
     throw new Error("Approve this provider and exact page-data scope before sending.");
   }

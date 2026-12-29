@@ -47,3 +47,18 @@ receipt=await apply(snap.id,edits);assert.equal(receipt.ok,true);
 fields[1].oninput=()=>{setTimeout(()=>{location.href="https://fixture.invalid/two";},5);};
 assert.equal((await undoChanges(receipt.undoId)).ok,false);
 console.log("6 synthetic DOM transaction/navigation/rollback checks passed.");
+// Browser DOM limits remain UTF-16, while Hush's user-level cap is Unicode code points.
+const boundary="a".repeat(1999)+"😀";
+snap=reset();
+receipt=await apply(snap.id,[{fieldId:"field-1",value:boundary}]);
+assert.equal(receipt.ok,true,"2000 complete Unicode code points must apply to unrestricted field");
+assert.equal(fields[0].value,boundary);
+assert.equal((await undoChanges(receipt.undoId)).ok,true);
+snap=reset();
+receipt=await apply(snap.id,[{fieldId:"field-1",value:boundary+"b"}]);
+assert.equal(receipt.ok,false);assert.equal(fields[0].value,"old");
+snap=reset();fields[0].maxLength=2000;
+receipt=await apply(snap.id,[{fieldId:"field-1",value:boundary}]);
+assert.equal(receipt.ok,false,"HTML maxLength remains native UTF-16");
+assert.equal(fields[0].value,"old");
+console.log("Unicode edit cap and native HTML maxLength regressions passed.");

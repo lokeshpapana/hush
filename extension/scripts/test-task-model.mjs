@@ -59,3 +59,9 @@ responseText+="b";
 response=await generateText(offline,"draft_reply","Task","Local source");
 assert.equal(response.text,"a".repeat(1999)+"😀");
 console.log("Unicode response boundary regression passed.");
+
+const instructionBoundary="a".repeat(1999)+"😀";
+assert.equal((await generateText(offline,"draft_reply",instructionBoundary,"")).text,"a".repeat(1999)+"😀");
+assert.equal(payloads.at(-1).instruction,instructionBoundary);
+await assert.rejects(()=>generateText(offline,"draft_reply",instructionBoundary+"b",""),/reviewed text limits/);
+console.log("Unicode request limit regression passed.");
