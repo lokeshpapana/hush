@@ -1,5 +1,5 @@
-# Hush Lite – Browser Tasks: draft privacy notice
-**PROPOSED Tasks-only store edition, pending owner review.** This notice applies only to the `dist-edge-store-lite` build; not the development Full/Lite Suggestions mode. Do not publish this notice or substitute it for another edition's policy until approved.
+# Hush Lite - Browser Tasks: privacy notice
+**Approved release candidate, 29 December 2026.** This notice applies to the Tasks-only Microsoft Edge edition (`dist-edge-store-lite`), not the development Full/Lite Suggestions mode. The Edge Add-ons release is pending certification and a confirmed private privacy-contact channel.
 
 Hush Lite makes a user's explicit browser tasks easier. The extension does not require an account, API key, installed model or companion engine to review and fill eligible fields, undo, download page text or export a table. The extension's reviewed code has no analytics SDK, remote scripts, persistent extension storage or developer-operated collection endpoint.
 
@@ -16,6 +16,6 @@ Groq and Cloudflare Workers AI are optional third-party external providers. They
 ## Retention and control
 The extension does not transmit task data to a developer-operated server or keep a persistent extension history. Optional provider processing and retention are controlled by the provider and the user's provider account; consult the provider's policies for access or deletion requests. Downloads, clipboard copies, browser diagnostics, own model caches and local provider configuration remain subject to the user's device settings. Browser-store telemetry or review systems are separate services governed by the relevant browser vendor.
 
-Contact and code: https://github.com/lokeshpapana/hush/issues (public issue tracker: never include page text, keys, pairing codes or personal information). Owner must confirm a suitable private support/privacy contact before publication.
+Contact and code: https://github.com/lokeshpapana/hush/issues (public issue tracker: never include page text, keys, pairing codes or personal information). A private privacy-contact channel will be confirmed before the Edge Add-ons release. Do not post confidential requests on the public issue tracker.
 
-This draft must be reconciled against the final package, exact provider integration and applicable legal requirements. It is not a certification or legal opinion.
+This notice will be maintained as the store edition changes. Optional provider processing is governed by the relevant provider's own terms and privacy policy.
