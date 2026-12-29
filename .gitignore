@@ -49,3 +49,4 @@ finetune/synthetic_feedback_data.json
 # Local Firefox test builds
 extension/dist-firefox/
 extension/dist-firefox-lite/
+extension/dist-edge-store-lite/

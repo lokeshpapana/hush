@@ -101,7 +101,7 @@ def request_without_consent(server):
 
 
 def test_edition(pw, root, base_url, edition, channel, executable):
-    source = ROOT / "extension" / ("dist-lite" if edition == "lite" else "dist")
+    source = ROOT / "extension" / ({"lite":"dist-lite","full":"dist","store":"dist-edge-store-lite"}[edition])
     work = root / edition
     work.mkdir()
     ext = work/"extension"
@@ -238,7 +238,7 @@ def test_edition(pw, root, base_url, edition, channel, executable):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--edition",choices=["lite","full","both"],default="both")
+    parser.add_argument("--edition",choices=["lite","full","both","store"],default="both")
     parser.add_argument("--browser-channel",default="msedge" if os.name=="nt" else "chromium")
     parser.add_argument("--browser-executable")
     args=parser.parse_args()

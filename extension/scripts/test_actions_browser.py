@@ -132,8 +132,8 @@ def verify_origin_rejection():
         print("PASS local model refuses ordinary web origin", flush=True)
 
 
-def test_edition(pw, base_url, edition, with_model, channel, root, browser_executable=None):
-    source = ROOT / "extension" / ("dist-lite" if edition == "lite" else "dist")
+def test_edition(pw, base_url, edition, with_model, channel, root, browser_executable=None, screenshot_dir=None):
+    source = ROOT / "extension" / ({"lite":"dist-lite","full":"dist","store":"dist-edge-store-lite"}[edition])
     assert source.is_dir(), f"Build {edition} first."
     work = root / edition
     work.mkdir()
@@ -165,10 +165,15 @@ def test_edition(pw, base_url, edition, with_model, channel, root, browser_execu
         expect(popup.get_by_role("heading", name="What should Hush do?")).to_be_visible()
         task(popup, 'Fill Feedback with "Clear and practical examples"; set Subject to Workshop note')
         status(popup, "Ready to edit 2 fields")
+        if screenshot_dir:
+            popup.set_viewport_size({"width": 640, "height": 480})
+            popup.screenshot(path=str(screenshot_dir / f"{edition}-review.png"))
         assert web.locator("#feedback").input_value() == "Previous"
         assert web.locator("#subject").input_value() == "Old subject"
         popup.get_by_role("button", name="Apply reviewed edits").click()
         status(popup, "Applied and verified 2 fields")
+        if screenshot_dir:
+            popup.screenshot(path=str(screenshot_dir / f"{edition}-receipt.png"))
         assert web.locator("#feedback").input_value() == "Clear and practical examples"
         assert web.locator("#subject").input_value() == "Workshop note"
         assert web.evaluate("window.editEvents") == 2
@@ -287,24 +292,44 @@ def test_edition(pw, base_url, edition, with_model, channel, root, browser_execu
             assert web.locator("#message").input_value() == ""
             print(f"PASS {edition}: real SmolLM2 draft, actual insertion, no send, undo: {draft!r}", flush=True)
 
-        # Legacy suggestions UI remains accessible and task mode can be restored.
-        popup.get_by_role("button", name="Suggestions", exact=True).click()
-        expect(popup.get_by_role("button", name="Suggestions", exact=True)).to_have_attribute("aria-pressed", "true")
-        popup.get_by_role("button", name="Tasks", exact=True).click()
-        expect(popup.get_by_role("heading", name="What should Hush do?")).to_be_visible()
+        if edition == "store":
+            assert popup.get_by_role("button", name="Suggestions", exact=True).count() == 0, "Proposed store variant must not include legacy mode."
+            if not with_model:
+                # Only test missing-engine behavior when port is unused. Never
+                # send a generation command to an existing local engine.
+                try:
+                    with socket.create_connection(("127.0.0.1", 9138), timeout=.3):
+                        engine_running = True
+                except OSError:
+                    engine_running = False
+                if not engine_running:
+                    web.goto(base_url + "/article"); web.bring_to_front()
+                    task(popup, "Summarize this page")
+                    error(popup, "Page edits and exports need no engine")
+                    assert popup.get_by_role("heading", name="What should Hush do?").is_visible()
+                    print("PASS store: optional generation missing-engine error; browser tasks remain available", flush=True)
+            print(f"PASS {edition}: proposed store variant contains Tasks only", flush=True)
+        else:
+            # Development editions still retain their legacy Suggestions UI.
+            popup.get_by_role("button", name="Suggestions", exact=True).click()
+            expect(popup.get_by_role("button", name="Suggestions", exact=True)).to_have_attribute("aria-pressed", "true")
+            popup.get_by_role("button", name="Tasks", exact=True).click()
+            expect(popup.get_by_role("heading", name="What should Hush do?")).to_be_visible()
+            print(f"PASS {edition}: legacy mode retained; no uncaught popup errors", flush=True)
         assert not errors, errors
-        print(f"PASS {edition}: legacy mode retained; no uncaught popup errors", flush=True)
     finally:
         ctx.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--edition", choices=["lite", "full", "both"], default="both")
+    parser.add_argument("--edition", choices=["lite", "full", "both", "store"], default="both")
     parser.add_argument("--browser-channel", default="msedge" if os.name == "nt" else "chromium")
     parser.add_argument("--browser-executable", help="Optional installed Chromium executable for a private test profile")
     parser.add_argument("--with-model", action="store_true")
+    parser.add_argument("--screenshot-dir", type=Path, help="Optional screenshots of synthetic fixture popup only")
     args = parser.parse_args()
+    if args.screenshot_dir: args.screenshot_dir.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}"
@@ -317,7 +342,7 @@ def main():
                 if proc: verify_origin_rejection()
                 with sync_playwright() as pw:
                     for edition in editions:
-                        test_edition(pw, base_url, edition, args.with_model, args.browser_channel, root, args.browser_executable)
+                        test_edition(pw, base_url, edition, args.with_model, args.browser_channel, root, args.browser_executable, args.screenshot_dir)
             finally:
                 if proc:
                     proc.terminate()
