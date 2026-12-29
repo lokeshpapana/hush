@@ -95,7 +95,7 @@ export async function generateText(
         }
         const allowed = descriptor.mode === "local" ? ["local_model", "local_model_extractive", "extractive_fallback"] : ["shared_provider", "provider_extractive", "extractive_fallback"];
         if (!allowed.includes(reply.method)) { finish("Missing or mismatched result provenance."); return; }
-        finish(undefined, { text: reply.text.slice(0, 2000), model: reply.model, method: reply.method, timingMs: Number(reply.timingMs) || 0, engine: descriptor });
+        finish(undefined, { text: Array.from(reply.text).slice(0, 2000).join(""), model: reply.model, method: reply.method, timingMs: Number(reply.timingMs) || 0, engine: descriptor });
       } catch {
         finish("Invalid Action Engine response.");
       }

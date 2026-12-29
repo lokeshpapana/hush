@@ -103,6 +103,42 @@ class TestSharedProtocol(unittest.TestCase):
             with self.assertRaises(InvalidStatus):
                 with connect(server.url,origin="https://ordinary-site.test"): pass
 
+    def test_total_deadline_closes_stream_and_releases_generation_lock(self):
+        closed = threading.Event()
+        cancelled = threading.Event()
+        calls = []
+        class SlowBody(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                try:
+                    while True:
+                        await asyncio.sleep(.025)
+                        yield b" "
+                finally:
+                    cancelled.set()
+            async def aclose(self):
+                closed.set()
+        def mock(request):
+            calls.append(request)
+            if len(calls) == 1:
+                return httpx.Response(200, stream=SlowBody())
+            return httpx.Response(200, json={"choices":[{"message":{"content":"Second result."}}]})
+        from dataclasses import replace
+        spec=replace(choose_provider({"LLM_PROVIDER":"groq","GROQ_MODEL":"mock-model","GROQ_API_KEY":"dummy"}), timeout=.15)
+        engine = SharedEngine(SharedProviderClient(spec, transport=httpx.MockTransport(mock)))
+        payload={"type":"generate","version":1,"mode":"draft_reply","instruction":"Synthetic task","context":"","pairingCode":PAIRING,"consent":{"confirmed":True,"provider":"groq","model":"mock-model","includePageContext":False}}
+        with Server(engine) as server:
+            start=time.monotonic()
+            result=server.request(payload)
+            self.assertFalse(result["ok"])
+            self.assertIn("total request deadline",result["error"])
+            self.assertLess(time.monotonic()-start,1.0)
+            self.assertTrue(cancelled.is_set())
+            self.assertTrue(closed.is_set())
+            result=server.request(payload)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["text"],"Second result.")
+            self.assertEqual(len(calls),2)
+
     def test_firefox_exact_uuid_binding(self):
         calls=[]
         def mock(request):

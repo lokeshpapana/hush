@@ -36,3 +36,10 @@ assert.deepEqual(planTask("Summarize this page and save it"), { kind: "model", m
 assert.deepEqual(planTask("Explain how to save a page as a text file"), { kind: "model", mode: "explain", instruction: "Explain how to save a page as a text file", saveRequested: false });
 assert.deepEqual(planTask("Explain archive formats as a downloadable text file"), { kind: "model", mode: "explain", instruction: "Explain archive formats", saveRequested: true });
 console.log("Hush task planner: 24 assertions passed (bounded actions, explicit file requests, ambiguity and unsupported action refusal).");
+
+const unicodeSnapshot={...snapshot, fields:[{id:"hindi",label:"प्रतिक्रिया",kind:"text",blank:true},{id:"tamil",label:"கருத்து",kind:"text",blank:true},{id:"symbols",label:"***",kind:"text",blank:true},{id:"separator",label:"Reply to visitor",kind:"text",blank:true},{id:"equals",label:"A=B",kind:"text",blank:true}]};
+assert.deepEqual(resolveAssignments(unicodeSnapshot,planTask("Fill प्रतिक्रिया with नमस्ते").assignments).mutations,[{fieldId:"hindi",value:"नमस्ते"}]);
+assert.ok(resolveAssignments(unicodeSnapshot,[{label:"!!!",value:"no"}]).error);
+assert.deepEqual(resolveAssignments(unicodeSnapshot,planTask('Fill "Reply to visitor" with Hello').assignments).mutations,[{fieldId:"separator",value:"Hello"}]);
+assert.deepEqual(resolveAssignments(unicodeSnapshot,planTask('Fill "A=B" with Hello').assignments).mutations,[{fieldId:"equals",value:"Hello"}]);
+console.log("Unicode label and quoted separator regressions passed (4 assertions).");

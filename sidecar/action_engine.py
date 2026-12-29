@@ -139,8 +139,8 @@ class SharedEngine:
     def descriptor(self):
         return self.client.spec.descriptor()
 
-    def generate(self, mode: str, instruction: str, context: str) -> str:
-        return self.client.chat(generation_messages(mode, instruction, context))
+    async def generate(self, mode: str, instruction: str, context: str) -> str:
+        return await self.client.chat(generation_messages(mode, instruction, context))
 
 
 async def serve_model(engine: LocalEngine | SharedEngine, port: int, *, extension_id: str | None = None, pairing_code: str | None = None):
@@ -177,7 +177,10 @@ async def serve_model(engine: LocalEngine | SharedEngine, port: int, *, extensio
                 return
             start = time.monotonic()
             async with lock:
-                model_text = await asyncio.to_thread(engine.generate, mode, instruction, context)
+                if isinstance(engine, SharedEngine):
+                    model_text = await engine.generate(mode, instruction, context)
+                else:
+                    model_text = await asyncio.to_thread(engine.generate, mode, instruction, context)
                 result, method = prepare_result(mode, model_text, context)
                 if descriptor["mode"] == "shared":
                     method = {"local_model": "shared_provider", "local_model_extractive": "provider_extractive"}.get(method, method)

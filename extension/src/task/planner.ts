@@ -1,6 +1,6 @@
 import type { Field, Mutation, Plan, Snapshot } from "./types";
 
-const cleanLabel = (s: string) => s.trim().replace(/^["']|["']$/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const cleanLabel = (s: string) => s.trim().normalize("NFC").replace(/^["']|["']$/g, "").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim();
 
 // Treat file creation as an explicit output action, not a word anywhere in the topic.
 // E.g. "Explain how to save a page" is not a request to create a file.
@@ -31,7 +31,7 @@ export function planTask(raw: string): Plan {
   // Explicit exact-value writes. Multi-field commands use semicolons/newlines and repeat fill/set.
   const clauses = text.split(/(?:;|\n)\s*(?=(?:please\s+)?(?:fill|set)\s+)/i);
   const assignments = clauses.map(clause => {
-    const m = clause.match(/^(?:please\s+)?(?:fill|set)\s+(.+?)\s*(?:=|\bwith\b|\bto\b)\s*([\s\S]+)$/i);
+    const m = clause.match(/^(?:please\s+)?(?:fill|set)\s+("[^"]+"|'[^']+'|[^"'].+?|[^"'])\s*(?:=|\bwith\b|\bto\b)\s*([\s\S]+)$/i);
     if (!m) return null;
     let value = m[2].trim();
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
@@ -52,7 +52,9 @@ export function planTask(raw: string): Plan {
 }
 
 export function matchField(snapshot: Snapshot, label: string): Field | null {
-  const matches = snapshot.fields.filter(field => cleanLabel(field.label) === cleanLabel(label));
+  const normalized = cleanLabel(label);
+  if (!normalized) return null;
+  const matches = snapshot.fields.filter(field => cleanLabel(field.label) === normalized);
   return matches.length === 1 ? matches[0] : null;
 }
 

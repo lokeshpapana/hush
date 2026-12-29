@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
 from urllib.parse import quote, urlsplit
+import asyncio
 import math
 import hmac
 import os
@@ -180,7 +181,7 @@ class SharedProviderClient:
         self.transport = transport
         self.recent: deque[float] = deque()
 
-    def chat(self, messages: list[dict[str, str]]) -> str:
+    async def chat(self, messages: list[dict[str, str]]) -> str:
         try:
             import httpx
         except ImportError:
@@ -200,15 +201,17 @@ class SharedProviderClient:
             body.update({"temperature": spec.temperature, "max_tokens": spec.max_tokens})
             headers["Authorization"] = "Bearer " + spec.api_key
         try:
-            with httpx.Client(timeout=spec.timeout, transport=self.transport, trust_env=False, follow_redirects=False, verify=True) as http:
+            # HTTPX phase timeouts alone do not bound a response that trickles bytes.
+            # Native async I/O lets the deadline cancel and close the stream before releasing the server lock.
+            async with asyncio.timeout(spec.timeout), httpx.AsyncClient(timeout=spec.timeout, transport=self.transport, trust_env=False, follow_redirects=False, verify=True) as http:
                 # Consume a bounded response. Do not surface or log raw response bodies, authorization headers, or provider exceptions.
-                with http.stream("POST", spec.endpoint, headers=headers, json=body) as response:
+                async with http.stream("POST", spec.endpoint, headers=headers, json=body) as response:
                     if response.status_code != 200:
                         if response.status_code == 429:
                             raise SharedProviderError(f"{spec.name} is rate-limited or its quota is exhausted. No fallback request was sent.")
                         raise SharedProviderError(f"{spec.name} rejected the task (HTTP {response.status_code}). No fallback request was sent.")
                     data = bytearray()
-                    for chunk in response.iter_bytes():
+                    async for chunk in response.aiter_bytes():
                         data.extend(chunk)
                         if len(data) > 256 * 1024:
                             raise SharedProviderError("Provider response was too large. No result used.")
@@ -216,6 +219,8 @@ class SharedProviderClient:
                 decoded = json.loads(data)
         except SharedProviderError:
             raise
+        except TimeoutError:
+            raise SharedProviderError(f"{spec.name} exceeded the total request deadline. No fallback request was sent.") from None
         except (httpx.HTTPError, ValueError, TypeError, UnicodeError):
             raise SharedProviderError(f"{spec.name} could not complete the request. Check the configured provider. No fallback request was sent.") from None
         try:

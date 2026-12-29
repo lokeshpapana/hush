@@ -173,15 +173,16 @@ async function applyInternal(snapshotId: string, mutations: Mutation[]): Promise
   try {
     for (const change of changes) {
       if (change.before === change.after) continue;
-      if (!targetStillValid(change.target) || valueOf(change.target.element) !== change.before) throw new Error("Field changed during apply.");
+      if (location.href !== active.href || !targetStillValid(change.target) || valueOf(change.target.element) !== change.before) throw new Error("Field changed during apply.");
       attempted.push(change); setValue(change.target.element, change.after);
     }
     await new Promise(resolve => setTimeout(resolve, 50));
-    if (attempted.some(c => !targetStillValid(c.target) || valueOf(c.target.element) !== c.after)) throw new Error("Site did not retain the edit.");
+    if (location.href !== active.href || attempted.some(c => !targetStillValid(c.target) || valueOf(c.target.element) !== c.after)) throw new Error("Site did not retain the edit.");
   } catch (error) {
     let rollbackFailed = false;
     for (const c of attempted.reverse()) {
       try {
+        if (location.href !== active.href || !targetStillValid(c.target)) { rollbackFailed = true; continue; }
         const observed = valueOf(c.target.element);
         if (observed === c.before) continue;
         if (!targetStillValid(c.target) || observed !== c.after) { rollbackFailed = true; continue; }
@@ -189,9 +190,11 @@ async function applyInternal(snapshotId: string, mutations: Mutation[]): Promise
         if (valueOf(c.target.element) !== c.before) rollbackFailed = true;
       } catch { rollbackFailed = true; }
     }
+    await new Promise(resolve => setTimeout(resolve, 50));
+    if (location.href !== active.href || attempted.some(c => !targetStillValid(c.target) || valueOf(c.target.element) !== c.before)) rollbackFailed = true;
     return { ...fail(rollbackFailed ? "Edit failed; some fields may have changed. Inspect the page." : "Edit failed; prior values restored."), rollbackFailed };
   }
-  undo = { id: newId(), href: location.href, changes: attempted };
+  undo = { id: newId(), href: active.href, changes: attempted };
   session = null; // a reviewed plan is single-use
   return { ok: true, applied: attempted.length, undoId: undo.id };
 }
@@ -209,13 +212,13 @@ async function undoInternal(id: string): Promise<Receipt> {
   let restored = 0;
   try {
     for (const c of [...previous.changes].reverse()) {
-      if (!targetStillValid(c.target) || valueOf(c.target.element) !== c.after) throw new Error("Field changed during undo.");
+      if (location.href !== previous.href || !targetStillValid(c.target) || valueOf(c.target.element) !== c.after) throw new Error("Field changed during undo.");
       setValue(c.target.element, c.before);
       if (valueOf(c.target.element) !== c.before) throw new Error("Site rejected restoration.");
       restored++;
     }
     await new Promise(resolve => setTimeout(resolve, 50));
-    if (previous.changes.some(c => !targetStillValid(c.target) || valueOf(c.target.element) !== c.before)) throw new Error("Site did not retain restoration.");
+    if (location.href !== previous.href || previous.changes.some(c => !targetStillValid(c.target) || valueOf(c.target.element) !== c.before)) throw new Error("Site did not retain restoration.");
   } catch {
     undo = null;
     return { ok: false, applied: restored, error: "Undo incomplete; inspect the page before further edits." };
