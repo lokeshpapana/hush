@@ -213,7 +213,7 @@ def main():
     parser.add_argument("--port", type=int, default=9138)
     parser.add_argument("--shared-provider", nargs="?", const="auto", choices=["auto", "groq", "cloudflare", "ollama"], help="Use the existing AutoML provider settings instead of loading model weights.")
     parser.add_argument("--automl-config", type=Path, default=DEFAULT_AUTOML_CONFIG, help="Existing AutoML backend .env path; never copied.")
-    parser.add_argument("--extension-id", help="Intended Chrome/Edge unpacked extension ID (required for shared-provider generation).")
+    parser.add_argument("--extension-id", help="Intended Chromium extension ID or Firefox moz-extension:// internal UUID origin (required for shared-provider generation).")
     parser.add_argument("--check", action="store_true", help="Offline synthetic inference, or configuration-only check for shared providers.")
     args = parser.parse_args()
     pairing_code = None

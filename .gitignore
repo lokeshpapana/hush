@@ -46,3 +46,6 @@ finetune/synthetic_feedback_data.json
 # Environment
 .env
 .env.local
+# Local Firefox test builds
+extension/dist-firefox/
+extension/dist-firefox-lite/

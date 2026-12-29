@@ -145,9 +145,11 @@ def choose_provider(config: Mapping[str, str], override: str = "auto") -> Provid
 
 
 def extension_origin(extension_id: str | None) -> str:
-    if not extension_id or not re.fullmatch(r"[a-p]{32}", extension_id):
-        raise SharedProviderError("Shared mode requires the intended Chrome/Edge unpacked extension ID from the browser's Extensions page (--extension-id).")
-    return "chrome-extension://" + extension_id
+    if extension_id and re.fullmatch(r"[a-p]{32}", extension_id):
+        return "chrome-extension://" + extension_id
+    if extension_id and re.fullmatch(r"moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", extension_id):
+        return extension_id
+    raise SharedProviderError("Shared mode requires the exact Chromium extension ID or Firefox moz-extension:// internal UUID origin (--extension-id).")
 
 
 def check_pairing(payload: dict, pairing_code: str) -> None:

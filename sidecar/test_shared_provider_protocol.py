@@ -19,8 +19,10 @@ FIXTURE_ORIGIN='chrome-extension://'+FIXTURE_ID
 PAIRING='fixture-pairing-code-001'
 
 class Server:
-    def __init__(self, engine):
+    def __init__(self, engine, extension_id=FIXTURE_ID):
         self.engine=engine
+        self.extension_id=extension_id
+        self.origin=extension_id if extension_id.startswith("moz-extension://") else "chrome-extension://"+extension_id
         self.shared=engine.descriptor()['mode']=='shared'
         with socket.socket() as probe:
             probe.bind(("127.0.0.1",0))
@@ -31,14 +33,14 @@ class Server:
         def run():
             self.loop=asyncio.new_event_loop()
             asyncio.set_event_loop(self.loop)
-            self.job=self.loop.create_task(serve_model(self.engine,self.port,extension_id=FIXTURE_ID if self.shared else None,pairing_code=PAIRING if self.shared else None))
+            self.job=self.loop.create_task(serve_model(self.engine,self.port,extension_id=self.extension_id if self.shared else None,pairing_code=PAIRING if self.shared else None))
             try: self.loop.run_until_complete(self.job)
             except asyncio.CancelledError: pass
             finally: self.loop.close()
         self.thread=threading.Thread(target=run,daemon=True); self.thread.start()
         for _ in range(100):
             try:
-                with connect(self.url,open_timeout=.3,origin=FIXTURE_ORIGIN if self.shared else None) as ws:
+                with connect(self.url,open_timeout=.3,origin=self.origin if self.shared else None) as ws:
                     ws.send(json.dumps({"type":"hello","version":1}))
                     descriptor=json.loads(ws.recv(timeout=.3))
                     if descriptor.get("ready"): return self
@@ -49,7 +51,7 @@ class Server:
     def url(self): return f"ws://127.0.0.1:{self.port}"
 
     def request(self, payload=None):
-        with connect(self.url,origin=FIXTURE_ORIGIN if self.shared else None) as ws:
+        with connect(self.url,origin=self.origin if self.shared else None) as ws:
             ws.send(json.dumps({"type":"hello","version":1}))
             hello=json.loads(ws.recv())
             if payload is None: return hello
@@ -100,6 +102,23 @@ class TestSharedProtocol(unittest.TestCase):
             self.assertEqual(len(calls),2)
             with self.assertRaises(InvalidStatus):
                 with connect(server.url,origin="https://ordinary-site.test"): pass
+
+    def test_firefox_exact_uuid_binding(self):
+        calls=[]
+        def mock(request):
+            calls.append(request)
+            return httpx.Response(200,json={"choices":[{"message":{"content":"Synthetic reply."}}]})
+        spec=choose_provider({"LLM_PROVIDER":"groq","GROQ_MODEL":"mock-model","GROQ_API_KEY":"dummy"})
+        engine=SharedEngine(SharedProviderClient(spec,transport=httpx.MockTransport(mock)))
+        origin="moz-extension://01234567-89ab-cdef-0123-456789abcdef"
+        with Server(engine,origin) as server:
+            self.assertEqual(server.request()["provider"],"groq")
+            for other in (None, FIXTURE_ORIGIN, "moz-extension://01234567-89ab-cdef-0123-456789abcdea"):
+                with self.assertRaises(InvalidStatus):
+                    with connect(server.url,origin=other): pass
+            self.assertEqual(calls,[])
+            result=server.request({"type":"generate","version":1,"mode":"draft_reply","instruction":"Synthetic task","context":"","pairingCode":PAIRING,"consent":{"confirmed":True,"provider":"groq","model":"mock-model","includePageContext":False}})
+            self.assertTrue(result["ok"]); self.assertEqual(len(calls),1)
 
     def test_shared_summary_grounding(self):
         def mock(request):

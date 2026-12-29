@@ -35,7 +35,7 @@ async function connectEngine(): Promise<{ socket: WebSocket; descriptor: EngineD
       settled = true; clearTimeout(timer); socket.close(); reject(new Error(message));
     }
     socket.onopen = () => socket.send(JSON.stringify({ type: "hello", version: 1 }));
-    socket.onerror = () => fail("Action Engine offline. Run run_actions.bat and wait for READY.");
+    socket.onerror = () => fail("Action Engine offline. Page edits and exports need no engine. For optional AI, start run_lite_actions.bat with your browser ID, or run_actions.bat --model lite for cached offline AI.");
     socket.onclose = () => fail("Action Engine disconnected.");
     socket.onmessage = event => {
       try {

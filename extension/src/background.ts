@@ -5,6 +5,8 @@
 
 import type { HushRequest, HushResponse } from "./lib/types";
 
+const actionsApi = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
+
 const SIDECAR_URL = "ws://127.0.0.1:9137";
 const REQUEST_TIMEOUT_MS = 60000;
 let ws: WebSocket | null = null;
@@ -45,7 +47,7 @@ function send(req: HushRequest, callback: (r: HushResponse) => void): void {
 }
 
 function broadcastStatus(status: string): void {
-  chrome.runtime.sendMessage({ type: "HUSH_STATUS", status }).catch(() => {});
+  actionsApi.runtime.sendMessage({ type: "HUSH_STATUS", status }).catch(() => {});
 }
 
 // Message handlers
@@ -56,9 +58,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === "HUSH_AUTOFILL") {
-    chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+    actionsApi.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
       if (!tab?.id) return;
-      chrome.tabs.sendMessage(tab.id, { type: "HUSH_AUTOFILL", suggestions: msg.suggestions }).then(r => sendResponse(r)).catch(e => sendResponse({ ok: false, error: String(e) }));
+      actionsApi.tabs.sendMessage(tab.id, { type: "HUSH_AUTOFILL", suggestions: msg.suggestions }).then(r => sendResponse(r)).catch(e => sendResponse({ ok: false, error: String(e) }));
     });
     return true;
   }

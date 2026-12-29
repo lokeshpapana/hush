@@ -41,7 +41,8 @@ class SharedProviderTests(unittest.TestCase):
             with self.subTest(kind=kind), self.assertRaises(SharedProviderError): check_consent({"consent":consent},d,kind,context)
     def test_pairing(self):
         self.assertEqual(extension_origin("a"*32),"chrome-extension://"+"a"*32)
-        for invalid in (None,"","x"*32,"a"*31,"https://ordinary-site.test"):
+        self.assertEqual(extension_origin("moz-extension://01234567-89ab-cdef-0123-456789abcdef"), "moz-extension://01234567-89ab-cdef-0123-456789abcdef")
+        for invalid in (None,"","x"*32,"a"*31,"https://ordinary-site.test","moz-extension://*","moz-extension://01234567-89ab-cdef-0123-456789abcdef/path"):
             with self.subTest(invalid=invalid),self.assertRaises(SharedProviderError): extension_origin(invalid)
         code="dummy-pairing-code-001"
         check_pairing({"pairingCode":code},code)

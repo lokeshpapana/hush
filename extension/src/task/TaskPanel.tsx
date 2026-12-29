@@ -4,6 +4,9 @@ import { inspectEngine, generateText, providerLabel, type EngineDescriptor, type
 import type { ActionKind, ExportReceipt, Mutation, Receipt, Snapshot } from "./types";
 import "./task.css";
 
+// Firefox exposes its promise-based API as browser; Chromium uses chrome.
+const actionsApi = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
+
 type BoundPage = { tabId: number; snapshot: Snapshot };
 type Generation = { mode: ActionKind; instruction: string; saveRequested?: boolean };
 type Pending =
@@ -15,7 +18,7 @@ type UndoRef = { tabId: number; undoId: string };
 type Entry = { who: "You" | "Hush"; text: string };
 
 async function activeTab(): Promise<number> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await actionsApi.tabs.query({ active: true, currentWindow: true });
   if (typeof tab?.id !== "number") throw new Error("No active browser tab.");
   return tab.id;
 }
@@ -23,11 +26,11 @@ async function activeTab(): Promise<number> {
 async function scanPage(): Promise<BoundPage> {
   const tabId = await activeTab();
   let reply: { ok: boolean; snapshot?: Snapshot; error?: string } | undefined;
-  try { reply = await chrome.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" }); } catch { /* inject once */ }
+  try { reply = await actionsApi.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" }); } catch { /* inject once */ }
   if (!reply?.ok) {
     try {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ["src/content-script.js"] });
-      reply = await chrome.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" });
+      await actionsApi.scripting.executeScript({ target: { tabId }, files: ["src/content-script.js"] });
+      reply = await actionsApi.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" });
     } catch { throw new Error("Hush cannot read this browser page. Open a regular webpage and retry."); }
   }
   if (!reply?.ok || !reply.snapshot) throw new Error(reply?.error || "Could not scan the active page.");
@@ -76,7 +79,7 @@ export function TaskPanel() {
 
   async function exportOne(page: BoundPage, selected: string) {
     await ensureTab(page.tabId);
-    const receipt: ExportReceipt = await chrome.tabs.sendMessage(page.tabId, { type: "HUSH_TASK_EXPORT", snapshotId: page.snapshot.id, tableId: selected });
+    const receipt: ExportReceipt = await actionsApi.tabs.sendMessage(page.tabId, { type: "HUSH_TASK_EXPORT", snapshotId: page.snapshot.id, tableId: selected });
     if (!receipt?.ok || !receipt.text) throw new Error(receipt?.error || "Table export failed.");
     await ensureTab(page.tabId);
     const name = safeName(page.snapshot.title, selected + ".csv");
@@ -110,7 +113,7 @@ export function TaskPanel() {
       mutations = [{ fieldId: target, value: pending.text }];
     }
     await ensureTab(pending.page.tabId);
-    const result: Receipt = await chrome.tabs.sendMessage(pending.page.tabId, {
+    const result: Receipt = await actionsApi.tabs.sendMessage(pending.page.tabId, {
       type: "HUSH_TASK_APPLY", snapshotId: pending.page.snapshot.id, mutations,
     });
     if (!result?.ok || result.applied < 1 || !result.undoId) throw new Error(result?.error || "No verified field changes.");
@@ -121,7 +124,7 @@ export function TaskPanel() {
   async function undoLast() {
     if (!lastUndo) throw new Error("No current edit to undo.");
     await ensureTab(lastUndo.tabId);
-    const result: Receipt = await chrome.tabs.sendMessage(lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
+    const result: Receipt = await actionsApi.tabs.sendMessage(lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
     if (!result?.ok) throw new Error(result?.error || "Undo failed; inspect the page.");
     setLastUndo(null); resetTask(); report(`Restored and verified ${result.applied} field${result.applied === 1 ? "" : "s"}.`);
   }
@@ -231,7 +234,7 @@ export function TaskPanel() {
   const isDraft = pending?.kind === "generated" && (pending.mode === "draft_reply" || pending.mode === "draft_text");
   return (
     <section className="hush-task-panel" aria-label="Hush tasks">
-      <header><span className="hush-task-eyebrow">ACTION PROTOTYPE · LOCAL FIRST</span><h1>What should Hush do?</h1><p>One request. A real page edit or a usable file, with a receipt.</p></header>
+      <header><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></header>
       <form onSubmit={submit} className="hush-task-form">
         <label htmlFor="hush-task-command">Task</label>
         <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3} maxLength={2000}
@@ -306,7 +309,7 @@ export function TaskPanel() {
       {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p></div>}
       {lastUndo && <button disabled={busy} onClick={() => void perform(undoLast)}>Undo last edit</button>}
       {entries.length > 0 && <details className="hush-task-log"><summary>Task history</summary>{entries.map((e, i) => <p key={i}><strong>{e.who}:</strong> {e.text}</p>)}</details>}
-      <footer>Offline generation uses run_actions.bat; approved shared providers require --shared-provider. No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>
+      <footer>No model is required for page actions. Optional lightweight AI: run_lite_actions.bat (provider approval required). Private offline AI: run_actions.bat --model lite (cached weights required). No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>
     </section>
   );
 }
