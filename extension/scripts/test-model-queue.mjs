@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {build} from "esbuild";
+const b=await build({entryPoints:["src/guide/model-queue.ts"],bundle:true,write:false,platform:"node",format:"esm"});
+const {runJobs,parseJobs}=await import("data:text/javascript;base64,"+Buffer.from(b.outputFiles[0].text).toString("base64"));
+const jobs=parseJobs("1. Explain A\n2. Research B\n3. Compare C");
+assert.equal(jobs.length,3);
+assert.throws(()=>parseJobs("Fill password with test"),/manual/);
+assert.throws(()=>parseJobs("Job\n".repeat(5)),/one to four/);
+let log=[],active=0,stopped=false;
+const run=async j=>{assert.equal(active,0);active++;log.push("start "+j);await Promise.resolve();active--;return "result "+j};
+let r=await runJobs(jobs,run,()=>false,(j,v)=>log.push(v));assert.equal(r.completed,3);assert.deepEqual(log,jobs.flatMap(j=>["start "+j,"result "+j]));
+log=[];r=await runJobs(jobs,run,()=>stopped,(j,v)=>{log.push(v);stopped=true;});assert.equal(r.completed,1);assert.equal(r.stopped,true);
+log=[];await assert.rejects(runJobs(jobs,async j=>{log.push(j);throw Error("provider failed");},()=>false,()=>{}),/provider failed/);assert.deepEqual(log,[jobs[0]]);
+console.log("PASS model work queue: exact review, sequential dispatch, no overlap, sensitive-task refusal, cancel and stop on provider error.");

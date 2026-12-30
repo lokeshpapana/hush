@@ -1,3 +1,4 @@
+import "../task/dev-shell.css";
 import { TaskShell } from "../task/TaskPanel";
 import { useState, useEffect, useCallback } from "react";
 
@@ -62,10 +63,11 @@ function LegacyApp() {
       chrome.tabs.sendMessage(tid, { type: "HUSH_EXTRACT" }, (r) => {
         const extractError = chrome.runtime.lastError;
         if (!extractError && r?.ok) { go(r.context); return; }
+        if (!extractError && r?.error) { setStatus("error"); setError(r.error); return; }
         chrome.scripting.executeScript({ target: { tabId: tid }, files: ["src/content-script.js"] }, () => {
           if (chrome.runtime.lastError) { setStatus("error"); setError("Cannot read this page: " + chrome.runtime.lastError.message); return; }
           chrome.tabs.sendMessage(tid, { type: "HUSH_EXTRACT" }, (r2) => {
-            if (chrome.runtime.lastError || !r2?.ok) { setStatus("error"); setError("Cannot read page"); return; }
+            if (chrome.runtime.lastError || !r2?.ok) { setStatus("error"); setError(r2?.error || "Cannot read page"); return; }
             go(r2.context);
           });
         });
@@ -91,14 +93,14 @@ function LegacyApp() {
   const copy = (v: string | number) => navigator.clipboard.writeText(String(v));
 
   if (status === "idle") return (
-    <div className="box"><div className="icon">🥷</div><p className="hint">Press <kbd>Ctrl+Shift+H</kbd></p>
+    <div className="box"><div className="icon">H</div><p className="hint">Press <kbd>Ctrl+Shift+H</kbd></p>
       {!connected && <p className="warn">⚠ Sidecar offline. Run <code>run_lite.bat</code> or <code>run_cloud.bat</code></p>}
       <button onClick={run} className="btn">Run</button></div>
   );
 
   if (status === "thinking") return (
     <div className="box"><div className="spinner"><span></span><span></span><span></span></div>
-      <p>Reading page…</p><p className="hint">AI processing</p></div>
+      <p>Reading page…</p><p className="hint">Preparing a response</p></div>
   );
 
   if (status === "consent") return (

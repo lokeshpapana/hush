@@ -141,6 +141,16 @@ export function scan(): Snapshot {
 }
 
 function fail(error: string): Receipt { return { ok: false, applied: 0, error }; }
+// Used only inside the development guide, not exposed through page messages.
+export const visibleForGuide = visible;
+export function reviewedFieldElement(snapshotId: string, fieldId: string): HTMLElement | null {
+  const active = session;
+  const target = active?.targets.get(fieldId);
+  if (!active || active.snapshot.id !== snapshotId || active.href !== location.href
+      || !target || !targetStillValid(target) || target.original !== valueOf(target.element)) return null;
+  return target.element;
+}
+
 function targetStillValid(t: Target): boolean {
   return eligible(t.element) && t.field.kind === kindOf(t.element) && t.field.label === labelOf(t.element);
 }

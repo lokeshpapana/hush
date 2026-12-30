@@ -5,11 +5,11 @@ import { build } from "esbuild";
 import { webcrypto } from "node:crypto";
 if (!globalThis.crypto) Object.defineProperty(globalThis,"crypto",{value:webcrypto});
 class Element {
-  constructor(label){this.label=label; this.id=label; this.isConnected=true; this.parentElement=null; this._value="old"; this.type="text"; this.maxLength=-1; this.events=[];}
+  constructor(label){this.label=label; this.id=label; this.isConnected=true; this.parentElement=null; this._value="old"; this.type="text"; this.maxLength=-1; this.events=[]; this.eventNames=[];}
   get value(){return this._value;} set value(v){this._value=v;}
   getAttribute(k){return k==="aria-label"?this.label:null;}
   getClientRects(){return [{}];} closest(){return null;}
-  dispatchEvent(e){if(e.type==="input"){this.events.push(this.value); this.oninput?.();}}
+  dispatchEvent(e){this.eventNames.push(e.type);if(e.type==="input"){this.events.push(this.value); this.oninput?.();}}
 }
 globalThis.HTMLElement=Element;
 globalThis.HTMLInputElement=Element;
@@ -17,10 +17,10 @@ globalThis.HTMLTextAreaElement=class extends Element {};
 globalThis.getComputedStyle=()=>({display:"block",visibility:"visible",opacity:"1"});
 globalThis.location={href:"https://fixture.invalid/one"};
 globalThis.window={getSelection:()=>null};
-let fields=[];
-globalThis.document={title:"Fixture",body:null,querySelector:()=>null,querySelectorAll:(q)=>q==="table"?[]:fields};
+let fields=[],tables=[];
+globalThis.document={title:"Fixture",body:null,querySelector:()=>null,querySelectorAll:(q)=>q==="table"?tables:fields};
 const built=await build({entryPoints:["src/task/dom.ts"],bundle:true,write:false,platform:"node",format:"esm"});
-const { scan, apply, undoChanges }=await import("data:text/javascript;base64,"+Buffer.from(built.outputFiles[0].text).toString("base64"));
+const { scan, apply, undoChanges, exportTable }=await import("data:text/javascript;base64,"+Buffer.from(built.outputFiles[0].text).toString("base64"));
 const reset=()=>{location.href="https://fixture.invalid/one";fields=[new Element("Feedback"),new Element("Subject")];return scan();};
 const edits=[{fieldId:"field-1",value:"new"},{fieldId:"field-2",value:"new"}];
 let snap=reset();
@@ -62,3 +62,23 @@ receipt=await apply(snap.id,[{fieldId:"field-1",value:boundary}]);
 assert.equal(receipt.ok,false,"HTML maxLength remains native UTF-16");
 assert.equal(fields[0].value,"old");
 console.log("Unicode edit cap and native HTML maxLength regressions passed.");
+
+snap=reset();
+const noSubmit=fields.map(el=>el.events);
+assert.equal(noSubmit.flat().length,0);
+receipt=await apply(snap.id,edits);
+assert.equal(receipt.ok,true);
+assert.deepEqual(fields.map(x=>x.value),["new","new"]);
+assert.equal((await undoChanges(receipt.undoId)).ok,true);
+assert.deepEqual(fields.map(x=>x.value),["old","old"]);
+assert.deepEqual(fields.map(x=>x.eventNames),[["input","change","input","change"],["input","change","input","change"]],"only expected edit events, no submit");
+const cell=(text)=>Object.assign(new Element("cell"),{innerText:text});
+const row=(...data)=>Object.assign(new Element("row"),{cells:data.map(cell)});
+tables=[Object.assign(new Element("Inventory"),{caption:{textContent:"Inventory"},rows:[row("Item","Qty"),row('Widget, "special"',"7"),row("=2+2","9")]})];
+snap=scan();
+const csv=exportTable(snap.id,snap.tables[0].id);
+assert.equal(csv.ok,true);
+assert.equal(csv.text,`"Item","Qty"\r\n"Widget, ""special""","7"\r\n"'=2+2","9"\r\n`);
+tables[0].rows[2].cells[1].innerText="10";
+assert.equal(exportTable(snap.id,snap.tables[0].id).ok,false);
+console.log("Exact apply/readback/undo and byte-for-byte CSV export with formula escaping passed (synthetic DOM).");

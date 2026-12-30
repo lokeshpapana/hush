@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 const result = await build({ entryPoints: ["src/task/model.ts"], bundle: true, write: false, platform: "node", format: "esm" });
-const { inspectEngine, generateText } = await import("data:text/javascript;base64," + Buffer.from(result.outputFiles[0].text).toString("base64"));
+const { inspectEngine, generateText, resolveProviderRoutes } = await import("data:text/javascript;base64," + Buffer.from(result.outputFiles[0].text).toString("base64"));
 globalThis.window = { setTimeout };
 const descriptor = {type:"hello", version:1, mode:"shared", provider:"groq", model:"synthetic-model", local:false, requiresConsent:true, requiresPairing:true, ready:true};
 const local = {type:"hello", version:1, mode:"local", provider:"smollm2", model:"HuggingFaceTB/SmolLM2-360M-Instruct", local:true, requiresConsent:false, requiresPairing:false, ready:true};
 let actual = descriptor;
 let responseText = "Synthetic response";
+let routeResponse;
 let payloads = [];
 class FakeSocket {
   constructor(url) {
@@ -18,7 +19,7 @@ class FakeSocket {
     const payload = JSON.parse(raw);
     payloads.push(payload);
     if (payload.type === "hello") setTimeout(()=>this.onmessage?.({data:JSON.stringify(actual)}),0);
-    else setTimeout(()=>this.onmessage?.({data:JSON.stringify({ok:true,text:responseText,model:actual.model,provider:actual.provider,mode:actual.mode,method:actual.mode==="local"?"local_model":"shared_provider",timingMs:1})}),0);
+    else setTimeout(()=>this.onmessage?.({data:JSON.stringify(routeResponse || {ok:true,text:responseText,model:actual.model,provider:actual.provider,mode:actual.mode,method:actual.mode==="local"?"local_model":"shared_provider",timingMs:1})}),0);
   }
   close() { this.closed=true; }
 }
@@ -65,3 +66,33 @@ assert.equal((await generateText(offline,"draft_reply",instructionBoundary,"")).
 assert.equal(payloads.at(-1).instruction,instructionBoundary);
 await assert.rejects(()=>generateText(offline,"draft_reply",instructionBoundary+"b",""),/reviewed text limits/);
 console.log("Unicode request limit regression passed.");
+
+const nvidia = {provider:"nvidia",model:"nvidia/nemotron-3.5-super-vl-120b-a12b"};
+const groq = {provider:"groq",model:"openai/gpt-oss-20b"};
+const cf = {provider:"cloudflare",model:"@cf/meta/llama-3.1-8b-instruct"};
+actual={...descriptor,...nvidia,routes:[nvidia,groq,cf],freeOnly:true};
+const group=await inspectEngine();
+payloads=[];
+await assert.rejects(()=>generateText(group,"answer","Simple draft","",{confirmed:true,includePageContext:false,pairingCode:"fixture-code"}),/full ordered/);
+assert.deepEqual(payloads,[]);
+routeResponse={ok:true,text:"Draft from approved route",...cf,attemptedProviders:[groq,cf],mode:"shared",method:"shared_provider",timingMs:1};
+const approved={confirmed:true,includePageContext:false,pairingCode:"fixture-code",routeReviewed:true};
+response=await generateText(group,"answer","Simple draft","",approved);
+assert.deepEqual(payloads.at(-1).consent.routes,[groq,cf,nvidia]);
+assert.equal(payloads.at(-1).consent.instruction,"Simple draft");
+assert.equal(payloads.at(-1).consent.context,"");
+assert.equal(response.engine.provider,"cloudflare");
+assert.deepEqual(response.attemptedProviders,[groq,cf]);
+routeResponse={...routeResponse,...nvidia,attemptedProviders:[nvidia]};
+response=await generateText(group,"answer","Research a topic","",approved);
+assert.deepEqual(payloads.at(-1).consent.routes,[nvidia,groq,cf]);
+routeResponse={...routeResponse,...cf,attemptedProviders:[cf]};
+await assert.rejects(()=>generateText(group,"answer","Research a topic","",approved),/matching result/);
+actual={...actual,routes:[nvidia,cf,groq]};
+await assert.rejects(()=>generateText(group,"answer","Simple draft","",approved),/destination changed/);
+console.log("Provider group transport: full exact scope, adaptive order, approved fallback provenance, mismatched receipt and changed route refused.");
+
+const lightning={provider:"nvidia",model:"nvidia/nemotron-3.5-lightning-30b-a3b"};
+assert.deepEqual(resolveProviderRoutes([lightning,groq,cf],"Simple draft"),[groq,lightning,cf]);
+assert.deepEqual(resolveProviderRoutes([lightning,groq,cf],"Investigate topic"),[groq,cf,lightning]);
+console.log("NVIDIA Lightning routine ranking and complex fallback order verified.");

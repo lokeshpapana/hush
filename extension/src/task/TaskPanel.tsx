@@ -1,8 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { planTask, resolveAssignments } from "./planner";
-import { inspectEngine, generateText, providerLabel, type EngineDescriptor, type ResultMethod } from "./model";
+import { GuidePanel } from "../guide/GuidePanel";
+import { inspectEngine, generateText, providerLabel, resolveProviderRoutes, type EngineDescriptor, type ResultMethod } from "./model";
 import type { ActionKind, ExportReceipt, Mutation, Receipt, Snapshot } from "./types";
 import "./task.css";
+import { SpeakControl } from "./SpeakControl";
+import { VoiceControl } from "./VoiceControl";
+import { SilentChat } from "./SilentChat";
 
 // Firefox exposes its promise-based API as browser; Chromium uses chrome.
 const actionsApi = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
@@ -52,7 +56,7 @@ function download(text: string, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function TaskPanel() {
+export function TaskPanel({ commandAddon, responseAddon, friendly = false }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean } = {}) {
   const [command, setCommand] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -188,16 +192,16 @@ export function TaskPanel() {
       const engine = await inspectEngine();
       if (engine.requiresConsent) {
         setPending({ kind: "provider", page, engine, request: generation, source });
-        report(`Approval required for ${providerLabel(engine.provider)}. No task or page text sent to the provider.`);
+        report(`Approval required for ${engine.routes ? "the provider group" : providerLabel(engine.provider)}. No task or page text sent to the provider.`);
         return;
       }
       await completeGeneration(page, generation, source, engine);
     });
   }
 
-  async function completeGeneration(page: BoundPage, request: Generation, source: string, engine: EngineDescriptor, approval?: { confirmed: true; includePageContext: boolean; pairingCode: string }) {
+  async function completeGeneration(page: BoundPage, request: Generation, source: string, engine: EngineDescriptor, approval?: { confirmed: true; includePageContext: boolean; pairingCode: string; routeReviewed?: true }) {
     await ensureTab(page.tabId);
-    setNotice(engine.mode === "local" ? "Generating locally; no page data goes to a cloud provider." : `Generating via ${providerLabel(engine.provider)} using only the approved text.`);
+    setNotice(engine.mode === "local" ? "Generating locally; no page data goes to a cloud provider." : `Generating via ${engine.routes ? "the approved provider group" : providerLabel(engine.provider)} using only the approved text.`);
     const result = await generateText(engine, request.mode, request.instruction, source, approval);
     if (request.mode === "draft_reply" || request.mode === "draft_text") {
       const matches = page.snapshot.fields.filter(f => /\b(message|reply|comment|feedback|response|description)\b/i.test(f.label));
@@ -205,6 +209,7 @@ export function TaskPanel() {
     }
     setPending({ kind: "generated", page, text: result.text, mode: request.mode, model: result.model, method: result.method, timingMs: result.timingMs, engine: result.engine });
     const locationLabel = result.engine.mode === "local" ? "locally" : `via ${providerLabel(result.engine.provider)}`;
+    if (result.attemptedProviders && result.attemptedProviders.length > 1) report(`Approved fallback route attempted: ${result.attemptedProviders.map(r => providerLabel(r.provider)).join(" → ")}; result from ${providerLabel(result.engine.provider)}.`);
     if (request.saveRequested) {
       await ensureTab(page.tabId);
       const name = safeName(page.snapshot.title, request.mode + ".txt");
@@ -226,7 +231,7 @@ export function TaskPanel() {
     const code = pairingCode.trim();
     if (!code) throw new Error("Enter the temporary code from the shared Action Engine terminal.");
     resetTask(); // one approval, one request; any retry requires review again
-    await completeGeneration(approved.page, approved.request, source, approved.engine, { confirmed: true, includePageContext, pairingCode: code });
+    await completeGeneration(approved.page, approved.request, source, approved.engine, { confirmed: true, includePageContext, pairingCode: code, ...(approved.engine.routes ? { routeReviewed: true as const } : {}) });
   }
 
   function submit(event: FormEvent) { event.preventDefault(); if (command.trim()) run(command); }
@@ -234,12 +239,14 @@ export function TaskPanel() {
   const isDraft = pending?.kind === "generated" && (pending.mode === "draft_reply" || pending.mode === "draft_text");
   return (
     <section className="hush-task-panel" aria-label="Hush tasks">
-      <header><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></header>
+      <header>{friendly ? <><span className="hush-task-eyebrow">YOUR BROWSER WORKSPACE</span><h1>Let’s get things done.</h1><p>Start listening or type a task. You decide whether to hear a response.</p></> : <><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></>}</header>
       <form onSubmit={submit} className="hush-task-form">
-        <label htmlFor="hush-task-command">Task</label>
+        {friendly && commandAddon?.(setCommand, busy)}
+        <label htmlFor="hush-task-command">{friendly ? "Transcript / typed task" : "Task"}</label>
         <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3} maxLength={4000}
           placeholder="Fill Feedback with Clear and practical examples." disabled={busy}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (command.trim()) run(command); } }} />
+        {!friendly && commandAddon?.(setCommand, busy)}
         <button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : "Do task"}</button>
       </form>
       <div className="hush-task-chips" aria-label="Quick actions">
@@ -248,7 +255,8 @@ export function TaskPanel() {
         <button onClick={() => run("Save page text")} disabled={busy}>Save text</button>
         <button onClick={() => setCommand("Draft a reply ")} disabled={busy}>Draft reply</button>
       </div>
-      <p role={error ? "alert" : "status"} className={"hush-task-notice" + (error ? " hush-task-error" : "")}>{notice}</p>
+      {(!friendly || notice) && <p role={error ? "alert" : "status"} className={"hush-task-notice" + (error ? " hush-task-error" : "")}>{notice}</p>}
+      {friendly && notice && !busy && !pending && <button onClick={()=>setNotice("")}>Dismiss status</button>}
       {pending?.kind === "fill" && (
         <div className="hush-task-card">
           <h2>Review edits</h2><p>Review the exact replacement text. Hush never clicks Submit or Send, but a website may autosave or react to field edits.</p>
@@ -268,16 +276,16 @@ export function TaskPanel() {
       )}
       {pending?.kind === "provider" && (
         <div className="hush-task-card" aria-label="Provider approval">
-          <h2>Approve {providerLabel(pending.engine.provider)} for this task?</h2>
+          <h2>Approve {pending.engine.routes ? "the provider group" : providerLabel(pending.engine.provider)} for this task?</h2>
           <span className="hush-task-meta">{pending.engine.model} · {pending.engine.local ? "loopback provider" : "external provider (data leaves this PC)"}</span>
-          <p>Uses the existing AutoML provider configuration. No local model weights. One approved request; provider quotas/charges may apply. No automatic fallback.</p>
+          {pending.engine.routes ? <><p>Approve the task-specific routing order. Routine requests prefer the configured small Groq model, NVIDIA Lightning, then Cloudflare; research/planning prefers configured NVIDIA Super. Approve every listed destination. Only temporary network errors or rate limits permit fallback. No paid routing or account upgrades; free-tier account/model setup must be independently verified by the operator.</p><ol>{resolveProviderRoutes(pending.engine.routes, pending.request.instruction).map(r => <li key={r.provider}>{providerLabel(r.provider)} · {r.model}</li>)}</ol></> : <p>Uses the existing AutoML provider configuration. No local model weights. One approved request; provider quotas/charges may apply. No automatic fallback.</p>}
           <label htmlFor="hush-pairing-code">Temporary local pairing code (from engine terminal)</label>
           <input id="hush-pairing-code" type="password" value={pairingCode} onChange={e => setPairingCode(e.target.value)} maxLength={128} autoComplete="off" spellCheck={false} placeholder="Pairing code" disabled={busy} className="hush-task-pairing" />
           <p>The code is used only to pair this popup with the local engine and stays in popup memory.</p>
           <strong>Exact task text to send</strong><pre className="hush-task-output">{pending.request.instruction}</pre>
           <strong>Optional page text to send</strong>
           <pre className="hush-task-output">{pending.source || "(no visible page text)"}</pre>
-          <p>Only choose page text if you are comfortable sharing the preview with {providerLabel(pending.engine.provider)}. Passwords or confidential visible information may still be present on a page; it is not guaranteed redacted.</p>
+          <p>Only choose page text if you are comfortable sharing the preview with {pending.engine.routes ? "every destination listed above" : providerLabel(pending.engine.provider)}. Passwords or confidential visible information may still be present on a page; it is not guaranteed redacted.</p>
           <button disabled={busy || !pairingCode.trim() || pending.request.mode === "summary" || pending.request.mode === "explain"} onClick={() => void perform(() => approveProvider(false))}>Approve task only (no page text)</button>
           <button className="hush-task-primary" disabled={busy || !pairingCode.trim() || !pending.source.trim()} onClick={() => void perform(() => approveProvider(true))}>Approve task + page text</button>
           <button disabled={busy} onClick={() => { resetTask(); report("Approval cancelled. No task or page text sent to the provider."); }}>Cancel provider request</button>
@@ -289,6 +297,8 @@ export function TaskPanel() {
           <p>Source: {pending.page.snapshot.title || "reviewed page"}</p>
           <span className="hush-task-meta">{providerLabel(pending.engine.provider)} · {pending.model} · {pending.timingMs} ms · {pending.method === "extractive_fallback" ? "Source extract fallback" : pending.method.endsWith("extractive") ? "Model-selected source sentences" : pending.engine.mode === "local" ? "Local model draft" : "Approved provider draft"}</span>
           <pre className="hush-task-output">{pending.text}</pre>
+          {responseAddon?.(pending.text, busy)}
+          {friendly && <button disabled={busy} onClick={()=>{resetTask();setNotice("");}}>Dismiss response</button>}
           {isDraft && pending.page.snapshot.fields.length > 0 && (
             <>
               <p>Website scripts may autosave or react to this edit. Hush will not click Send or Submit.</p>
@@ -306,7 +316,7 @@ export function TaskPanel() {
           </div>
         </div>
       )}
-      {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p></div>}
+      {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p>{friendly && <button disabled={busy} onClick={()=>setLastExport(null)}>Dismiss summary</button>}</div>}
       {lastUndo && <button disabled={busy} onClick={() => void perform(undoLast)}>Undo last edit</button>}
       {entries.length > 0 && <details className="hush-task-log"><summary>Task history</summary>{entries.map((e, i) => <p key={i}><strong>{e.who}:</strong> {e.text}</p>)}</details>}
       <footer>No model is required for page actions. Optional lightweight AI: run_lite_actions.bat (provider approval required). Private offline AI: run_actions.bat --model lite (cached weights required). No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>
@@ -315,12 +325,14 @@ export function TaskPanel() {
 }
 
 export function TaskShell({ legacy }: { legacy: ReactNode }) {
-  const [mode, setMode] = useState<"task" | "legacy">("task");
-  return <div className="hush-task-shell">
+  const [mode, setMode] = useState<"task" | "guide" | "chat" | "legacy">("task");
+  return <div className="hush-task-shell hush-dev-shell">
     <nav aria-label="Hush mode">
       <button aria-pressed={mode === "task"} onClick={() => setMode("task")}>Tasks</button>
+      <button aria-pressed={mode === "guide"} onClick={() => setMode("guide")}>Guide</button>
+      <button aria-pressed={mode === "chat"} onClick={() => setMode("chat")}>Silent chat</button>
       <button aria-pressed={mode === "legacy"} onClick={() => setMode("legacy")}>Suggestions</button>
     </nav>
-    {mode === "task" ? <TaskPanel /> : legacy}
+    {mode === "task" ? <TaskPanel friendly commandAddon={(setText, disabled) => <VoiceControl onTranscript={setText} disabled={disabled} />} responseAddon={(text, disabled) => <SpeakControl text={text} disabled={disabled} />} /> : mode === "guide" ? <GuidePanel /> : mode === "chat" ? <SilentChat /> : legacy}
   </div>;
 }

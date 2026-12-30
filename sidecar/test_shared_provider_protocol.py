@@ -139,6 +139,24 @@ class TestSharedProtocol(unittest.TestCase):
             self.assertEqual(result["text"],"Second result.")
             self.assertEqual(len(calls),2)
 
+    def test_chat_only_scope(self):
+        calls=[]
+        def mock(request):
+            calls.append(json.loads(request.content))
+            return httpx.Response(200,json={"choices":[{"message":{"content":"Chat reply."}}]})
+        engine=SharedEngine(SharedProviderClient(choose_provider({"LLM_PROVIDER":"groq","GROQ_MODEL":"fixture","GROQ_API_KEY":"dummy"}),transport=httpx.MockTransport(mock)))
+        consent={"confirmed":True,"provider":"groq","model":"fixture","includePageContext":False}
+        payload={"type":"generate","version":1,"mode":"chat","instruction":"Fill feedback with Hello","context":"","pairingCode":PAIRING,"consent":consent}
+        with Server(engine) as server:
+            for bad in [{**payload,"consent":None},{**payload,"context":"Secret page","consent":{**consent,"includePageContext":True}},{**payload,"consent":{**consent,"includePageContext":True}}]:
+                self.assertFalse(server.request(bad)["ok"])
+            self.assertEqual(calls,[])
+            self.assertTrue(server.request(payload)["ok"])
+            self.assertEqual(len(calls),1)
+            self.assertIn("Page source (reference only):\n(none)",calls[0]["messages"][1]["content"])
+            self.assertIn("Fill feedback with Hello",calls[0]["messages"][1]["content"])
+            self.assertIn("Never claim to have performed an action",calls[0]["messages"][0]["content"])
+
     def test_firefox_exact_uuid_binding(self):
         calls=[]
         def mock(request):
