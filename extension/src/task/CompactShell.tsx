@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {TaskPanel,type UndoRef} from "./TaskPanel";
-import {VoiceControl} from "./VoiceControl";
+import {VoiceControl,type VoiceActivity} from "./VoiceControl";
+import {localRecognizer} from "./voice";
 import {SpeakControl,ReplyVoiceContext} from "./SpeakControl";
 import {SilentChat} from "./SilentChat";
 import {GuidePanel} from "../guide/GuidePanel";
@@ -19,6 +20,9 @@ function Icon({name}: {name:"gear"|"keyboard"|"back"}) {
 export function CompactShell({privacyUrl}: {privacyUrl:string}) {
   const [mode,setMode]=useState<Mode>("tasks");
   const [requestedFill,setRequestedFill]=useState(false);
+  const [packMessage,setPackMessage]=useState("");
+  const [packBusy,setPackBusy]=useState(false);
+  const [activity,setActivity]=useState<VoiceActivity|null>(null);
   const [settings,setSettings]=useState(false);
   const [busy,setBusy]=useState(false);
   const [autoReply,setAutoReply]=useState(false);
@@ -33,9 +37,24 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
     update(); synth.addEventListener?.("voiceschanged",update);
     return ()=>synth.removeEventListener?.("voiceschanged",update);
   },[]);
+  async function installPack(){
+    const speech=localRecognizer(),lang=navigator.language||"en-US";
+    if(!speech?.install||!speech.available){setPackMessage("This browser cannot install a local speech pack.");return;}
+    setPackBusy(true);setPackMessage("Checking local language pack…");
+    try{
+      const state=await speech.available({langs:[lang],processLocally:true});
+      if(state==="available"){setPackMessage("Language pack ready. Try Listen again.");return;}
+      if(state!=="downloadable"&&state!=="downloading"){setPackMessage("No compatible local language pack for "+lang+".");return;}
+      setPackMessage("Downloading local speech pack. This may take a while.");
+      const ok=await speech.install({langs:[lang],processLocally:true});
+      setPackMessage(ok?"Local speech pack ready. Try Listen again.":"Could not install local speech pack. Type instead.");
+    }catch{setPackMessage("Browser could not install local speech pack. Type instead.");}
+    finally{setPackBusy(false);}
+  }
   function choose(next:Mode){
     if(busy)return;
     setSettings(false);
+    setActivity(null);
     setRequestedFill(false);
     setMode(next);
     // The task voice/speech components are unmounted when leaving Tasks.
@@ -50,6 +69,14 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
         <button className={"hush-mini-silent"+(mode==="silent"?" is-silent":"")} disabled={busy} aria-pressed={mode==="silent"} onClick={()=>choose(mode==="silent"?"tasks":"silent")} title="Text only — no microphone or audio"><span className="hush-silent-dot" aria-hidden="true"/>{mode==="silent"?"Silent on":"Silent"}</button>
         <button className="hush-mini-icon hush-mini-settings" aria-label="Settings" title="Settings" aria-expanded={settings} onClick={()=>setSettings(v=>!v)}><Icon name="gear"/></button>
       </nav>
+      {mode==="tasks"&&activity&&<section className={"hush-activity-glass hush-voice-activity "+(activity.state==="listening"?"is-live":"")} aria-label="Listening activity">
+        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{activity.state==="listening"?"Listening now":activity.state==="checking"?"Connecting microphone":activity.state==="finishing"?"Finishing transcript":/ready/.test(activity.notice)?"Transcript ready":"Microphone off"}</strong>{activity.state==="idle"&&<button aria-label="Close listening status" onClick={()=>setActivity(null)}>×</button>}</div>
+        <p role="status">{activity.notice}</p>
+        {activity.preview&&<div className="hush-live-transcript"><small>HEARD SO FAR · REVIEW BEFORE RUNNING</small><p>{activity.preview}</p></div>}
+        {activity.state==="listening"&&!activity.preview&&<small>Waiting for speech…</small>}
+        {activity.state==="idle"&&activity.notice.includes("language pack unavailable")&&localRecognizer()?.install&&<div><button disabled={packBusy} onClick={()=>void installPack()}>Install local speech pack (optional)</button><small> Browser downloads a local language model; no audio is uploaded.</small>{packMessage&&<p role="status">{packMessage}</p>}</div>}
+
+      </section>}
       {settings&&<section className="hush-mini-options" aria-label="Settings">
         <div className="hush-settings-header"><strong>Settings</strong><button className="hush-mini-icon" aria-label="Close settings" onClick={()=>setSettings(false)}>×</button></div>
         <label className="hush-settings-line"><span>Speak new replies</span><input type="checkbox" checked={autoReply} disabled={mode==="silent"||mode==="profile"||busy} onChange={e=>setAutoReply(e.target.checked)}/></label>
@@ -69,9 +96,9 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
   }
   return <ReplyVoiceContext.Provider value={{voiceURI,autoReply:mode!=="silent"&&mode!=="profile"&&autoReply}}>
     <div className="hush-task-shell hush-compact-shell">
-      {mode==="tasks"?<TaskPanel friendly undoBridge={undoBridge} onBusyChange={setBusy} onProfileFill={()=>{setSettings(false);setRequestedFill(true);setMode("profile");}}
+      {mode==="tasks"?<TaskPanel friendly undoBridge={undoBridge} onBusyChange={setBusy} onProfileFill={()=>{setSettings(false);setActivity(null);setRequestedFill(true);setMode("profile");}}
         compactBar={(setText,disabled,expanded,toggle)=>bar(
-          <VoiceControl compact preferredMode={listenMode} onTranscript={setText} disabled={disabled}/>,
+          <VoiceControl compact preferredMode={listenMode} onActivity={setActivity} onTranscript={setText} disabled={disabled}/>,
           <button className="hush-mini-icon" aria-expanded={expanded} aria-label={expanded?"Hide task input":"Type a task"} title={expanded?"Hide task input":"Type a task"} disabled={disabled} onClick={toggle}><Icon name="keyboard"/></button>
         )}
         responseAddon={(text,disabled)=><SpeakControl text={text} disabled={disabled} autoEligible/>}

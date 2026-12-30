@@ -67,6 +67,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   const [tableId, setTableId] = useState("");
   const [lastUndo, setUndoState] = useState<UndoRef | null>(() => undoBridge?.current ?? null);
   function setLastUndo(value: UndoRef | null) { if (undoBridge) undoBridge.current = value; setUndoState(value); }
+  const [activeRequest,setActiveRequest]=useState("");
   const [notice, setNotice] = useState(compact ? "" : "Tell Hush what to do on this page.");
   const [error, setError] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -138,7 +139,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
 
   async function perform(action: () => void | Promise<void>) {
     if (busy) return;
-    setBusy(true); onBusyChange?.(true); setError(false);
+    setBusy(true); onBusyChange?.(true); setError(false); setNotice("Working on your reviewed task…");
     try { await action(); }
     catch (e) { report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
     finally { setBusy(false); onBusyChange?.(false); }
@@ -148,7 +149,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     if (busy) return;
     const request = raw.trim();
     if(onProfileFill&&/^(?:fill my (?:profile|details)|fill (?:saved )?details|use my (?:profile|details)|autofill (?:this|the) form|fill(?: (?:this|the))?(?: (?:form|page))? (?:from|with)(?: my)? (?:saved )?(?:profile|details))$/i.test(request)){onProfileFill();return;}
-    log("You", request); setCommand(""); if(compact)setExpanded(false);
+    setActiveRequest(request); log("You", request); setCommand(""); if(compact)setExpanded(false);
     void perform(async () => {
       const plan = planTask(request);
       if (plan.kind === "control") {
@@ -260,8 +261,14 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
         <button onClick={() => run("Save page text")} disabled={busy}>Save text</button>
         <button onClick={() => setCommand("Draft a reply ")} disabled={busy}>Draft reply</button>
       </div>}
-      {(!friendly || notice) && <p role={error ? "alert" : "status"} className={"hush-task-notice" + (error ? " hush-task-error" : "")}>{notice}</p>}
-      {friendly && notice && !busy && !pending && <button onClick={()=>setNotice("")}>Dismiss status</button>}
+      {compact&&(busy||notice||pending)&&<section aria-label="Task activity" className={"hush-activity-glass hush-action-activity"+(busy?" is-working":"")+(error?" is-error":"")}>
+        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{busy?"Working":error?"Needs attention":pending?"Waiting for your review":"Task update"}</strong>{!busy&&!pending&&<button aria-label="Dismiss status" onClick={()=>{setNotice("");setActiveRequest("");}}>×</button>}</div>
+        {activeRequest&&<div className="hush-activity-request">{activeRequest}</div>}
+        <p role={error?"alert":"status"}>{notice||"Working on your request…"}</p>
+        {!busy&&!pending&&notice&&responseAddon?.(notice,false)}
+      </section>}
+      {!compact&&(!friendly || notice) && <p role={error ? "alert" : "status"} className={"hush-task-notice" + (error ? " hush-task-error" : "")}>{notice}</p>}
+      {!compact&&friendly && notice && !busy && !pending && <button onClick={()=>setNotice("")}>Dismiss status</button>}
       {pending?.kind === "fill" && (
         <div className="hush-task-card">
           <h2>Review edits</h2><p>Review the exact replacement text. Hush never clicks Submit or Send, but a website may autosave or react to field edits.</p>

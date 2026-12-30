@@ -2,14 +2,15 @@
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
 type Recognition = {
   processLocally: boolean; lang: string; continuous: boolean; interimResults: boolean;
+  onaudiostart: (() => void) | null;
   onresult: ((event: { resultIndex: number; results: ArrayLike<SpeechResult> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start(): void; stop(): void; abort(): void;
 };
-type RecognitionConstructor = { new(): Recognition; available?: (options: { langs: string[]; processLocally: true }) => Promise<string> };
+type RecognitionConstructor = { new(): Recognition; available?: (options: { langs: string[]; processLocally: true }) => Promise<string>; install?: (options:{langs:string[];processLocally:true})=>Promise<boolean> };
 export type VoiceState = "idle" | "checking" | "listening" | "finishing";
-type Update = (state: VoiceState, notice: string) => void;
+type Update = (state: VoiceState, notice: string, preview?: string) => void;
 export function localRecognizer(scope: object = globalThis): RecognitionConstructor | undefined {
   const browser = scope as { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor };
   return [browser.SpeechRecognition, browser.webkitSpeechRecognition].find(ctor => typeof ctor?.available === "function" && "processLocally" in ctor.prototype);
@@ -21,13 +22,13 @@ export class VoiceInput {
   private state: VoiceState = "idle";
   constructor(private readonly update: Update, private readonly transcript: (text: string) => void,
     private readonly detect = localRecognizer, private readonly deadlineMs = 15_000) {}
-  private report(state: VoiceState, notice: string) { this.state = state; this.update(state, notice); }
+  private report(state: VoiceState, notice: string, preview = "") { this.state = state; this.update(state, notice, preview); }
   private reset() {
     this.attempt++;
     clearTimeout(this.timer);
     const r = this.recognizer;
     this.recognizer = undefined;
-    if (r) { r.onresult = null; r.onerror = null; r.onend = null; try { r.abort(); } catch { /* already closed */ } }
+    if (r) { r.onaudiostart = null; r.onresult = null; r.onerror = null; r.onend = null; try { r.abort(); } catch { /* already closed */ } }
   }
   cancel(notice = "Dictation cancelled. Type your task instead.") { this.reset(); this.report("idle", notice); }
   dispose() { this.reset(); }
@@ -50,11 +51,19 @@ export class VoiceInput {
       if (!("processLocally" in r)) throw new Error("Local speech unavailable");
       r.processLocally = true;
       if (r.processLocally !== true) throw new Error("Local speech unavailable");
-      r.lang = lang; r.continuous = false; r.interimResults = false;
+      r.lang = lang; r.continuous = false; r.interimResults = true;
       let finalText = "";
+      const active = () => { if (this.attempt !== token || this.state === "finishing") return; clearTimeout(this.timer); this.report("listening", "Microphone active. Speak now; stop to review.", finalText.trim()); this.timer = setTimeout(() => this.stop(), this.deadlineMs); };
+      r.onaudiostart = active;
       r.onresult = e => {
         if (this.attempt !== token) return;
-        for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) finalText += e.results[i][0].transcript + " ";
+        let interim = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) finalText += e.results[i][0].transcript + " ";
+          else interim += e.results[i][0].transcript + " ";
+        }
+        if (this.state === "checking") active();
+        if (this.state === "listening") this.report("listening", "Speech detected. Stop to review.", Array.from((finalText+interim).trim()).slice(0,2000).join(""));
       };
       r.onerror = () => { if (this.attempt === token) this.cancel("Local dictation was not available or microphone access was denied. Type your task instead."); };
       r.onend = () => {
@@ -65,10 +74,9 @@ export class VoiceInput {
         this.transcript(text); // Only populates editable task text; never executes a task.
         this.report("idle", "Transcript ready. Review or edit it, then choose Do task.");
       };
+      this.report("checking", "Waiting for browser microphone access…");
+      this.timer = setTimeout(() => this.cancel("Microphone did not start. Check browser permission and language support."),10000);
       r.start();
-      if (this.attempt !== token) return;
-      this.report("listening", "Listening locally. Choose Stop to finish (15-second maximum).");
-      this.timer = setTimeout(() => this.stop(), this.deadlineMs);
     } catch { if (this.attempt === token) this.cancel("Could not start on-device dictation. Type your task instead."); }
   }
   stop() {
@@ -88,6 +96,7 @@ export class ListeningSession {
   private maxTimer?: ReturnType<typeof setTimeout>;
   private idleTimer?: ReturnType<typeof setTimeout>;
   private finishTimer?: ReturnType<typeof setTimeout>;
+  private startTimer?: ReturnType<typeof setTimeout>;
   private state: VoiceState = "idle";
   private finalText = "";
   private lang = "";
@@ -95,14 +104,14 @@ export class ListeningSession {
   constructor(private readonly update: Update, private readonly transcript: (text: string) => void,
     private readonly detect = localRecognizer, private readonly maxMs = 900_000, private readonly idleMs = 300_000,
     private readonly rearmMs = 250) {}
-  private report(state: VoiceState, notice: string) { this.state = state; this.update(state, notice); }
+  private report(state: VoiceState, notice: string, preview = "") { this.state = state; this.update(state, notice, preview); }
   private release() {
     const r = this.recognition; this.recognition = undefined;
-    if (r) { r.onresult = null; r.onerror = null; r.onend = null; try { r.abort(); } catch { /* already ended */ } }
+    if (r) { r.onaudiostart = null; r.onresult = null; r.onerror = null; r.onend = null; try { r.abort(); } catch { /* already ended */ } }
   }
   private reset() {
     this.generation++;
-    clearTimeout(this.rearmTimer); clearTimeout(this.maxTimer); clearTimeout(this.idleTimer); clearTimeout(this.finishTimer);
+    clearTimeout(this.rearmTimer); clearTimeout(this.maxTimer); clearTimeout(this.idleTimer); clearTimeout(this.finishTimer); clearTimeout(this.startTimer);
     this.release();
     this.finalText = ""; this.state = "idle"; this.stopReason = "";
   }
@@ -136,19 +145,30 @@ export class ListeningSession {
     if (!this.isActive(token)) return;
     try {
       const Ctor = this.detect();
-      if (!Ctor?.available || await Ctor.available({ langs: [this.lang], processLocally: true }) !== "available") {
-        if (token === this.generation) this.cancel("On-device listening is unavailable for this language or browser. No online fallback.");
+      if (!Ctor?.available) {
+        if(token===this.generation)this.cancel("This browser does not support on-device speech recognition. No online fallback.");
+        return;
+      }
+      if (await Ctor.available({ langs: [this.lang], processLocally: true }) !== "available") {
+        if (token === this.generation) this.cancel("Local speech language pack unavailable. Install the language pack in a supported browser, or type instead. No online fallback.");
         return;
       }
       if (!this.isActive(token)) return;
       const r = new Ctor();
       this.recognition = r;
       if (!("processLocally" in r)) throw new Error("Local speech unavailable");
-      r.processLocally = true; r.continuous = true; r.interimResults = false; r.lang = this.lang;
+      r.processLocally = true; r.continuous = true; r.interimResults = true; r.lang = this.lang;
       if (r.processLocally !== true || r.continuous !== true) throw new Error("Continuous local speech unavailable");
+      const active = () => {
+        if (token !== this.generation || this.recognition !== r || this.state === "finishing") return;
+        clearTimeout(this.startTimer);
+        this.report("listening","Microphone active. Speak now; stop to review.",this.finalText);
+      };
+      r.onaudiostart = active;
       r.onresult = e => {
         if (token !== this.generation || this.recognition !== r) return;
-        let received = false;
+        if (this.state === "checking") active();
+        let received = false, interim = "";
         for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) {
           const segment = e.results[i][0].transcript.trim();
           if (!segment) continue;
@@ -163,10 +183,10 @@ export class ListeningSession {
             return;
           }
           this.finalText = combined;
-        }
-        if (received && this.state !== "finishing") {
-          this.refreshIdle();
-          this.report("listening", `Listening locally · ${Array.from(this.finalText).length} characters captured. Stop to review the transcript.`);
+        } else interim += e.results[i][0].transcript + " ";
+        if (this.state !== "finishing") {
+          if(received) this.refreshIdle();
+          this.report("listening", "Speech detected. Stop to review.", Array.from((this.finalText+" "+interim).trim()).slice(0,2000).join(""));
         }
       };
       r.onerror = event => {
@@ -177,16 +197,16 @@ export class ListeningSession {
       };
       r.onend = () => {
         if (token !== this.generation || this.recognition !== r) return;
-        this.release();
+        clearTimeout(this.startTimer); this.release();
         if (this.state === "finishing") return this.finish();
         // The browser may close a continuous recognizer after a pause. Re-check local support and
         // re-arm only within the same explicitly started, visible, bounded session.
-        this.report("listening", "Local session active · restoring microphone after a pause. Stop anytime.");
+        this.report("checking", "Microphone paused · reconnecting…", this.finalText);
         this.rearmTimer = setTimeout(() => { void this.arm(token); }, this.rearmMs);
       };
+      this.report("checking","Waiting for browser microphone access…",this.finalText);
+      this.startTimer=setTimeout(()=>{if(token===this.generation&&this.recognition===r)this.cancel("Microphone did not start. Check browser permission and language support.");},10000);
       r.start();
-      if (token !== this.generation || this.recognition !== r) return;
-      this.report("listening", "Listening locally. Stop anytime; session lasts at most 15 minutes or 5 minutes without final speech.");
     } catch {
       if (token === this.generation) this.cancel("Could not start continuous on-device listening. No online fallback.");
     }
@@ -194,7 +214,7 @@ export class ListeningSession {
   stop(reason = "Listening session stopped.") {
     if (this.state === "idle" || this.state === "finishing") return;
     this.stopReason = reason;
-    clearTimeout(this.rearmTimer); clearTimeout(this.maxTimer); clearTimeout(this.idleTimer);
+    clearTimeout(this.rearmTimer); clearTimeout(this.maxTimer); clearTimeout(this.idleTimer); clearTimeout(this.startTimer);
     const r = this.recognition;
     if (!r) return this.finish();
     this.report("finishing", "Finishing local transcript…");

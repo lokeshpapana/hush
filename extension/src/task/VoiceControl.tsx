@@ -1,26 +1,30 @@
 import { useEffect, useRef, useState } from "react";
 import { ListeningSession, VoiceInput, type VoiceState } from "./voice";
 
+export type VoiceActivity = {state:VoiceState;notice:string;preview:string};
 type VoiceMode = "once" | "session" | null;
 
-export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", compact=false, preferredMode="session" }: { onTranscript: (text: string) => void; disabled: boolean; reviewLabel?: string; compact?: boolean; preferredMode?: "once"|"session" }) {
+export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", compact=false, preferredMode="session", onActivity }: { onTranscript: (text: string) => void; disabled: boolean; reviewLabel?: string; compact?: boolean; preferredMode?: "once"|"session"; onActivity?: (value:VoiceActivity|null)=>void }) {
   const [state, setState] = useState<VoiceState>("idle");
   const [mode, setMode] = useState<VoiceMode>(null);
   const [notice, setNotice] = useState("Start listening, speak your task, and stop to review the transcript. You can always edit it.");
+  const [preview,setPreview]=useState("");
+  const actualState=useRef<VoiceState>("idle");
   const voice = useRef<VoiceInput | null>(null);
   const session = useRef<ListeningSession | null>(null);
   const owner = useRef(Symbol("hush-voice-control"));
   const callback = useRef(onTranscript);
   callback.current = onTranscript;
   useEffect(() => {
-    const update = (next: VoiceState, message: string) => {
+    const update = (next: VoiceState, message: string, live="") => {
+      actualState.current=next;setPreview(live);
       setState(next); if (next === "idle") setMode(null);
       setNotice(message.replace("choose Do task", "choose " + reviewLabel));
     };
     const input = new VoiceInput(update, text => callback.current(text));
     const listening = new ListeningSession(update, text => callback.current(text));
     voice.current = input; session.current = listening;
-    const cancelAll = (notice: string) => { input.cancel(notice); listening.cancel(notice); };
+    const cancelAll = (notice: string) => { if(actualState.current==="idle")return; input.cancel(notice); listening.cancel(notice); };
     const cancelForReading = () => cancelAll("Dictation cancelled for read-aloud.");
     const cancelForClosing = () => cancelAll("Dictation stopped because the popup closed or became inactive.");
     const cancelForVisibility = () => { if (document.visibilityState !== "visible") cancelForClosing(); };
@@ -41,15 +45,16 @@ export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", 
     else void session.current?.start(navigator.language || "en-US");
   }
   const active = state !== "idle";
+  useEffect(()=>{if(onActivity)onActivity(active||!notice.startsWith("Start listening")?{state,notice,preview}:null);},[onActivity,state,notice,preview,active]);
   if(compact) {
     const stop=()=>{if(mode==="session")session.current?.stop();else if(state==="listening")voice.current?.stop();else voice.current?.cancel();};
     return <div className="hush-mini-listen" aria-label="Voice listening" title={notice}>
-      <button type="button" className={"hush-listen-pill"+(active?" is-listening":"")} aria-label={active?"Stop listening":"Start listening session"} disabled={disabled||state==="finishing"} onClick={active?stop:()=>begin(preferredMode)}>
-        <span className="hush-listen-dot" aria-hidden="true"/><span>{state==="checking"?"Checking":state==="finishing"?"Stopping":active?"Listening":"Listen"}</span>{active&&<span aria-hidden="true">■</span>}
+      <button type="button" className={"hush-listen-pill"+(state==="listening"?" is-listening":active?" is-waiting":"")} aria-label={active?"Stop listening":"Start listening session"} disabled={disabled||state==="finishing"} onClick={active?stop:()=>begin(preferredMode)}>
+        <span className="hush-listen-dot" aria-hidden="true"/><span>{state==="checking"?"Connecting":state==="finishing"?"Stopping":state==="listening"?"Listening":"Listen"}</span>{active&&<span aria-hidden="true">■</span>}
       </button>
       {active&&<button type="button" className="hush-mini-cancel" aria-label="Cancel listening" title="Discard transcript" onClick={()=>{voice.current?.cancel();session.current?.cancel();}}>×</button>}
       <span className="hush-sr-only" role="status">{notice}</span>
-      {!active&&/unavailable|not supported|denied|could not|timed out|error/i.test(notice)&&<span className="hush-mini-voice-alert" role="alert">Voice unavailable. Type instead.</span>}
+
     </div>;
   }
   return <div className="hush-voice" aria-label="Voice listening">

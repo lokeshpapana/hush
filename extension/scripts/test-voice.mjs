@@ -8,7 +8,7 @@ class Fake {
   static availability="available";
   get processLocally(){return this.local;} set processLocally(v){this.local=v;}
   constructor(){instances.push(this);}
-  start(){assert.equal(this.processLocally,true);assert.equal(this.continuous,false);}
+  start(){assert.equal(this.processLocally,true);assert.equal(this.continuous,false);this.onaudiostart?.();}
   stop(){this.onresult?.({resultIndex:0,results:[{isFinal:true,0:{transcript:"Fill Feedback with Hello"}}]});this.onend?.();}
   abort(){this.aborted=true;}
 }
@@ -32,17 +32,21 @@ let sessionCaptures=[], sessionStatus=[], sessionInstances=[], sessionChecks=[];
 class FakeSession extends Fake {
   static async available(options){sessionChecks.push(options);return FakeSession.availability;}
   constructor(){super();sessionInstances.push(this);}
-  start(){assert.equal(this.processLocally,true);assert.equal(this.continuous,true);}
+  start(){assert.equal(this.processLocally,true);assert.equal(this.continuous,true);this.onaudiostart?.();}
   say(text){this.onresult?.({resultIndex:0,results:[{isFinal:true,0:{transcript:text}}]});}
   end(){this.onend?.();}
   stop(){this.end();}
 }
-const makeSession=(detect=()=>FakeSession,max=500,idle=200)=>new ListeningSession((state,notice)=>sessionStatus.push({state,notice}),text=>sessionCaptures.push(text),detect,max,idle,5);
+const makeSession=(detect=()=>FakeSession,max=500,idle=200)=>new ListeningSession((state,notice,preview)=>sessionStatus.push({state,notice,preview}),text=>sessionCaptures.push(text),detect,max,idle,5);
 const session=makeSession();
 assert.equal(sessionInstances.length,0);
 await session.start("en-IN");
 assert.deepEqual(sessionChecks,[{langs:["en-IN"],processLocally:true}]);
+sessionInstances[0].onresult({resultIndex:0,results:[{isFinal:false,0:{transcript:"Fill"}}]});
+assert.equal(sessionStatus.at(-1).preview,"Fill");
+assert.equal(sessionCaptures.length,0);
 sessionInstances[0].say("Fill Feedback");
+assert.equal(sessionStatus.at(-1).preview,"Fill Feedback");
 assert.equal(sessionCaptures.length,0);
 sessionInstances[0].onerror({error:"no-speech"});
 sessionInstances[0].end();
@@ -64,3 +68,8 @@ const maxSession=makeSession(()=>FakeSession,20,500);await maxSession.start("en-
 let delayedAvailability;class DelayedSession extends FakeSession { static available(){return new Promise(resolve=>{delayedAvailability=resolve;});} }
 const delayed=makeSession(()=>DelayedSession);const waiting=delayed.start("en-IN");delayed.cancel();const count=sessionInstances.length;delayedAvailability("available");await waiting;assert.equal(sessionInstances.length,count,"cancelled asynchronous availability may not start microphone");
 console.log("Explicit local listening sessions: normal re-arm, final transcript on stop, no callback before stop, cancel/stale/unmount, missing local pack, idle/max limits and pending-start cancellation passed.");
+
+class DeferredMic extends FakeSession {start(){}}
+const mic=makeSession(()=>DeferredMic);await mic.start("en-IN");assert.equal(sessionStatus.at(-1).state,"checking");
+sessionInstances.at(-1).onaudiostart();assert.equal(sessionStatus.at(-1).state,"listening");mic.cancel();
+console.log("Mic confirmation and live interim transcript tested without task execution.");
