@@ -27,6 +27,14 @@ const result=policy.classifyProfileFields([{id:"1",label:"Name"},{id:"2",label:"
 assert.deepEqual(result.map(f=>[f.value,f.known,f.save]),[["Sample Person",true,false],["sample@example.test",true,false],["",false,false]]);
 const duplicate=policy.classifyProfileFields([{id:"1",label:"Email"},{id:"2",label:"Email address"}],loaded.entries);
 assert(duplicate.every(f=>!f.known&&f.value===""),"ambiguous fields must ask");
+for(const label of ["One-time code","One‑time code","TOTP","HOTP","Two-factor code","One time code","one_time_code","oneTimeCode","2FA code","MFA PIN","SMS code","Authenticator code","Authentication code"]){
+ assert.throws(()=>policy.validateEntries([{label,value:"123456"}]),/ordinary details/);
+}
+assert.notEqual(policy.profileKey("पता"),policy.profileKey("पति"));
+assert.equal(policy.profileKey("Cafe\u0301"),policy.profileKey("Café"));
+assert.equal(policy.classifyProfileFields([{id:"1",label:"पति"}],[{label:"पता",value:"Fixture"}])[0].known,false);
+assert.equal(policy.classifyProfileFields([{id:"1",label:"Cafe\u0301"}],[{label:"Café",value:"Fixture"}])[0].value,"Fixture");
+assert.equal(policy.classifyProfileFields([{id:"1",label:"Name",profileAmbiguous:true}],loaded.entries)[0].known,false);
 vault.deleteVault(storage);
 assert.equal(vault.hasVault(storage),false);
 console.log("Encrypted local vault, exact key lookup/aliases, unknown/duplicate ask, blocked fields, fresh IV, bad passphrase, no plaintext passed.");

@@ -87,6 +87,7 @@ def main():
                         result=engine.chunk(self.headers.get('X-Hush-Session',''),int(self.headers.get('X-Hush-Sequence','-1')),data)
                     elif self.path in ('/stt/stop','/stt/abort'):
                         if engine.accepts(self.headers.get('X-Hush-Session','')): result={'text':engine.stop(self.path.endswith('/stop'))}
+                        elif self.path=='/stt/stop': raise ValueError('Speech session expired; finalization failed.')
                         else: result={'text':''}
                     else: self.reply(404,{'error':'Not found'});return
                 self.reply(200,result)

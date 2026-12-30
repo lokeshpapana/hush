@@ -1,5 +1,5 @@
 import type { Field, Mutation, Receipt, Snapshot, Table, ExportReceipt } from "./types";
-import {allowedProfileLabel,allowedProfileValue,forbiddenProfileLabel} from "../profile/policy";
+import {allowedProfileLabel,allowedProfileValue,forbiddenProfileLabel,oneTimeCodeLabel,profileKey} from "../profile/policy";
 
 type Editable = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
 type Target = { element: Editable; field: Field; original: string; profile?:boolean; profileType?:string };
@@ -50,7 +50,8 @@ function eligible(el: Editable): boolean {
   if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement) && (!el.isContentEditable || el.getAttribute("role") !== "textbox" || el.parentElement?.isContentEditable)) return false;
   const label = labelOf(el);
   if (!label || /^(?:name|id|address|code|pin|age)$/i.test(label)) return false;
-  return !SENSITIVE.test([label, el.id, el.getAttribute("name"), el.getAttribute("placeholder")].join(" "))
+  const all = [label, el.id, el.getAttribute("name"), el.getAttribute("placeholder")].join(" ");
+  return !SENSITIVE.test(all) && !oneTimeCodeLabel.test(all)
     && !SENSITIVE_AUTOCOMPLETE.test(el.getAttribute("autocomplete") || "");
 }
 
@@ -62,7 +63,7 @@ function protectedProfilePage():boolean {
     const autocomplete=el.getAttribute("autocomplete")||"";
     if(el instanceof HTMLInputElement && el.type==="password")return true;
     const l=[labelOf(el),el.id,el.getAttribute("name"),el.getAttribute("placeholder")].join(" ");
-    return /(?:cc-|one-time-code|current-password|new-password)/i.test(autocomplete)|| /(?:\botp\b|verification.?code|card.?number|\bcvv\b|\bcvc\b|password)/i.test(l);
+    return /(?:cc-|one-time-code|current-password|new-password)/i.test(autocomplete)|| oneTimeCodeLabel.test(l) || /(?:\botp\b|verification.?code|card.?number|\bcvv\b|\bcvc\b|password)/i.test(l);
   });
 }
 function profileEligible(el:Editable):boolean {
@@ -173,9 +174,14 @@ export function scanProfile(offset=0):{snapshot:Snapshot;origin:string;pageKey:s
   const targets=new Map<string,Target>();
   if(!Number.isSafeInteger(offset)||offset<0||offset>5000)throw Error("Invalid profile review batch.");
   const eligibleFields=Array.from(document.querySelectorAll<Editable>("input,textarea")).filter(profileEligible);
+  // Alias counts must cover the entire document, not merely the visible review batch.
+  const counts=new Map<string,number>();
+  for(const el of eligibleFields){const key=profileKey(labelOf(el));counts.set(key,(counts.get(key)||0)+1);}
   const candidates=eligibleFields.slice(offset,offset+20);
   for(const el of candidates){
-    const field={id:"profile-"+(targets.size+1),label:labelOf(el),kind:kindOf(el),blank:!valueOf(el).trim()};
+    const label=labelOf(el);
+    // Field is structurally compatible with Snapshot; extra metadata is carried to the profile classifier.
+    const field={id:"profile-"+(targets.size+1),label,kind:kindOf(el),blank:!valueOf(el).trim(),profileAmbiguous:(counts.get(profileKey(label))||0)>1};
     targets.set(field.id,{element:el,field,original:valueOf(el),profile:true,profileType:el instanceof HTMLInputElement?el.type:"textarea"});
   }
   const snapshot:Snapshot={id:newId(),title:takePoints(document.title,150),fields:[...targets.values()].map(t=>t.field),tables:[],pageText:"",selectedText:""};

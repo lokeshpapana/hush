@@ -1,5 +1,6 @@
 // Ordinary profile data only; credentials, regulated/financial fields and IDs remain manual.
-export const forbiddenProfileLabel = /(?:password|passcode|passphrase|\bpin\b|\botp\b|verification|security.?code|secret|token|api.?key|credit.?card|debit.?card|card.?number|cvv|cvc|bank|account.?number|aadhaar|aadhar|\bssn\b|social.?security|passport|national.?id|government.?id|(?:student|employee|tax|national|voter|identity|licen[cs]e|citizen|resident|registration).?(?:id|number)|\bpan\b|driver.?licen|date.?of.?birth|\bdob\b|birth.?date|salary|income|medical|health|diagnos|religion|ethnic|race|disability|username|user.?name|login|sign.?in|search|payment|checkout|billing.?code)/i;
+export const oneTimeCodeLabel = /(?:one[-_\p{Pd}\s]*time[-_\p{Pd}\s]*(?:code|password|passcode|pin)|\b(?:[th]otp|otp)\b|(?:\b(?:2fa|mfa|sms|authenticator|authentication|auth|temporary|login|sign[-_\p{Pd}\s]*in|two[-_\p{Pd}\s]*factor|multi[-_\p{Pd}\s]*factor)[-_\p{Pd}\s]*(?:code|pin)\b))/iu;
+export const forbiddenProfileLabel = new RegExp(oneTimeCodeLabel.source + "|" + /(?:password|passcode|passphrase|\bpin\b|\botp\b|verification|security.?code|secret|token|api.?key|credit.?card|debit.?card|card.?number|cvv|cvc|bank|account.?number|aadhaar|aadhar|\bssn\b|social.?security|passport|national.?id|government.?id|(?:student|employee|tax|national|voter|identity|licen[cs]e|citizen|resident|registration).?(?:id|number)|\bpan\b|driver.?licen|date.?of.?birth|\bdob\b|birth.?date|salary|income|medical|health|diagnos|religion|ethnic|race|disability|username|user.?name|login|sign.?in|search|payment|checkout|billing.?code)/i.source, "iu");
 export const forbiddenProfileValue = /(?:\bnvapi-[\w-]+|\bgsk_[\w-]+|\bhf_[\w-]{15,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:\d[ -]?){13,19}\b)/i;
 const aliases:Record<string,string>={
  "name":"full name","full name":"full name","your name":"full name","contact name":"full name",
@@ -12,7 +13,7 @@ const aliases:Record<string,string>={
  "organisation":"organization","company":"organization","company name":"organization","organization":"organization"
 };
 export const profileKey=(s:string)=>{
- const key=s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().replace(/\s+/g," ");
+ const key=s.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}\p{M}]+/gu," ").trim().replace(/\s+/g," ");
  return aliases[key]||key;
 };
 export type ProfileEntry={label:string;value:string};
@@ -35,8 +36,8 @@ export function validateEntries(entries:ProfileEntry[]):ProfileEntry[] {
  }
  return result;
 }
-export function classifyProfileFields(fields:{id:string;label:string}[],entries:ProfileEntry[]){
+export function classifyProfileFields(fields:{id:string;label:string;profileAmbiguous?:boolean}[],entries:ProfileEntry[]){
  const count=new Map<string,number>();for(const f of fields){const key=profileKey(f.label);count.set(key,(count.get(key)||0)+1);}
  const values=new Map(validateEntries(entries).map(e=>[profileKey(e.label),e.value]));
- return fields.map(f=>{const key=profileKey(f.label),match=count.get(key)===1?values.get(key):undefined;return {...f,value:match||"",known:match!==undefined,skip:false,save:false};});
+ return fields.map(f=>{const key=profileKey(f.label),match=!f.profileAmbiguous&&count.get(key)===1?values.get(key):undefined;return {...f,value:match||"",known:match!==undefined,skip:false,save:false};});
 }

@@ -5,6 +5,7 @@ export type PanelTab = Pick<chrome.tabs.Tab,"id"|"windowId"|"url"|"active">;
 export const PANEL_GRANT_MAX_AGE = 10_000;
 let enforced = false;
 let current: PanelGrant | null = null;
+let activationVersion=0;
 
 export function ordinaryPanelUrl(raw: unknown): raw is string {
   if (typeof raw !== "string") return false;
@@ -32,8 +33,12 @@ export function validActivation(raw: unknown, now = Date.now()): raw is PanelGra
     ordinaryPanelUrl(g.url) && typeof g.issuedAt === "number" && now >= g.issuedAt &&
     now - g.issuedAt <= PANEL_GRANT_MAX_AGE;
 }
-export function enablePanelTarget() { enforced = true; current = null; }
-export function assignPanelTarget(grant: PanelGrant | null) { if (enforced) current = grant; }
+export function enablePanelTarget() { enforced = true; current = null; activationVersion++; }
+export function assignPanelTarget(grant: PanelGrant | null) { if (enforced && current!==grant) {current = grant;activationVersion++;} }
+export function capturePanelVersion() { return activationVersion; }
+export function guardPanelVersion(version:number) {
+  if(enforced&&(!current||activationVersion!==version))throw Error("Hush page activation ended. Start a fresh reviewed task.");
+}
 export function guardPanelTab(tab: PanelTab | undefined) {
   if (enforced && !grantMatches(current, tab)) throw Error("Hush is not activated for this exact page. Click its toolbar icon again.");
 }

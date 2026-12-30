@@ -40,7 +40,9 @@ class Engine:
             if self.active and epoch==self.epoch:
                 try:
                     text=f.result();self.failures=0
-                    if not text or NON_SPEECH_RE.fullmatch(text):
+                    if len(text)>2000:
+                        text="";self.warning="Speech transcript too long. Still listening; repeat a shorter command."
+                    elif not text or NON_SPEECH_RE.fullmatch(text):
                         text="";self.noise=min(500.,max(self.noise,160.)*1.12)
                 except LowConfidence:
                     self.warning="Speech confidence was low. Still listening; please repeat."
@@ -91,7 +93,7 @@ class LocalModel:
         parts=self.model.transcribe(samples,abort_callback=cancelled,language="en",extract_probability=True)
         if cancelled():return ""
         if any(np.isfinite(p.probability) and p.probability<.45 for p in parts):raise LowConfidence("Low confidence")
-        return " ".join(p.text.strip() for p in parts if p.text.strip())[:2000]
+        return " ".join(p.text.strip() for p in parts if p.text.strip())
 
 def make_server(engine,load,origin,pair,port=8878):
     if not ORIGIN_RE.fullmatch(origin):raise ValueError("Pin a single valid Chromium or Firefox extension origin.")

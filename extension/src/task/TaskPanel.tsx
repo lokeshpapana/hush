@@ -1,4 +1,4 @@
-import {guardPanelTab,scopedSendMessage,scopedExecuteScript} from "../panel/target";
+import {guardPanelTab,scopedSendMessage,scopedExecuteScript,capturePanelVersion,guardPanelVersion} from "../panel/target";
 import { useEffect, useRef, useState, type MutableRefObject, type FormEvent, type ReactNode } from "react";
 import { planTask, resolveAssignments } from "./planner";
 import { GuidePanel } from "../guide/GuidePanel";
@@ -31,19 +31,21 @@ async function activeTabInfo():Promise<{tabId:number;url:string|null}> {
 }
 async function activeTab(): Promise<number> {return (await activeTabInfo()).tabId;}
 
-async function scanPage(): Promise<BoundPage> {
-  const tabId = await activeTab();
+async function scanPage(assertLive:()=>void): Promise<BoundPage> {
+  assertLive();const tabId = await activeTab();assertLive();
   let reply: { ok: boolean; snapshot?: Snapshot; error?: string } | undefined;
   try { reply = await scopedSendMessage(actionsApi, tabId, { type: "HUSH_TASK_SCAN" }); } catch { /* inject once */ }
+  assertLive();
   if (!reply?.ok) {
     try {
       await scopedExecuteScript(actionsApi,tabId,["src/content-script.js"]);
-      reply = await scopedSendMessage(actionsApi, tabId, { type: "HUSH_TASK_SCAN" });
+      assertLive();reply = await scopedSendMessage(actionsApi, tabId, { type: "HUSH_TASK_SCAN" });
     } catch { throw new Error("Hush cannot read this browser page. Open a regular webpage and retry."); }
   }
+  assertLive();
   if (!reply?.ok || !reply.snapshot) throw new Error(reply?.error || "Could not scan the active page.");
   if (await activeTab() !== tabId) throw new Error("Active tab changed during scan. Retry.");
-  return { tabId, snapshot: reply.snapshot };
+  assertLive();return { tabId, snapshot: reply.snapshot };
 }
 
 function safeName(title: string, suffix: string): string {
@@ -66,6 +68,14 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   const compact=!!compactBar;
   const [busy, setBusy] = useState(false);
   const operationLock=useRef(false);
+  const mounted=useRef(true);
+  const runScope=useRef<{controller:AbortController;panelVersion:number}|null>(null);
+  function assertRunLive(){
+    const scope=runScope.current;
+    if(!mounted.current||!scope||scope.controller.signal.aborted)throw Error("Task cancelled because its panel ended.");
+    guardPanelVersion(scope.panelVersion);
+  }
+  function runIsLive(){try{assertRunLive();return true;}catch{return false;}}
   const [voiceQueue,setVoiceQueue]=useState<QueuedVoice[]>([]);
   const [queueInfo,setQueueInfo]=useState("");
   const queueEpoch=useRef(0),queueSequence=useRef(0);
@@ -121,15 +131,18 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     run(next.request,next);
     // run synchronously takes the operation lock before its first await.
   },[compact,busy,pending,voiceQueue]);
-  useEffect(()=>()=>{queueEpoch.current++;queueCount.current=0;},[]);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;runScope.current?.controller.abort();queueEpoch.current++;queueCount.current=0;};},[]);
 
   async function ensureTab(tabId: number) {
+    assertRunLive();
     if (await activeTab() !== tabId) throw new Error("The reviewed tab is no longer active. Return to it and retry.");
+    assertRunLive();
   }
 
   async function exportOne(page: BoundPage, selected: string) {
     await ensureTab(page.tabId);
     const receipt: ExportReceipt = await scopedSendMessage(actionsApi, page.tabId, { type: "HUSH_TASK_EXPORT", snapshotId: page.snapshot.id, tableId: selected });
+    assertRunLive();
     if (!receipt?.ok || !receipt.text) throw new Error(receipt?.error || "Table export failed.");
     await ensureTab(page.tabId);
     const name = safeName(page.snapshot.title, selected + ".csv");
@@ -149,7 +162,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
 
   async function copyGenerated() {
     if (!pending || pending.kind !== "generated") throw new Error("No generated text to copy.");
-    await navigator.clipboard.writeText(pending.text);
+    assertRunLive();await navigator.clipboard.writeText(pending.text);assertRunLive();
     report(`Copied ${Array.from(pending.text).length} characters to clipboard.`);
   }
 
@@ -166,6 +179,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     const result: Receipt = await scopedSendMessage(actionsApi, pending.page.tabId, {
       type: "HUSH_TASK_APPLY", snapshotId: pending.page.snapshot.id, mutations,
     });
+    assertRunLive();
     if (!result?.ok || result.applied < 1 || !result.undoId) throw new Error(result?.error || "No verified field changes.");
     setLastUndo({ tabId: pending.page.tabId, undoId: result.undoId });
     resetTask(); report(`Applied and verified ${result.applied} field${result.applied === 1 ? "" : "s"}. Hush did not click Submit or Send. Undo is available.`);
@@ -175,16 +189,18 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     if (!lastUndo) throw new Error("No current edit to undo.");
     await ensureTab(lastUndo.tabId);
     const result: Receipt = await scopedSendMessage(actionsApi, lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
+    assertRunLive();
     if (!result?.ok) { setLastUndo(null); throw new Error(result?.error || "Undo failed; inspect the page."); }
     setLastUndo(null); resetTask(); report(`Restored and verified ${result.applied} field${result.applied === 1 ? "" : "s"}.`);
   }
 
   async function perform(action: () => void | Promise<void>) {
-    if (operationLock.current) return;
+    if (operationLock.current||!mounted.current) return;
+    runScope.current={controller:new AbortController(),panelVersion:capturePanelVersion()};
     operationLock.current=true;setBusy(true); onBusyChange?.(true); setError(false); setNotice("Working on your reviewed task…");
-    try { await action(); }
-    catch (e) { report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
-    finally { operationLock.current=false;setBusy(false); onBusyChange?.(false); }
+    try { assertRunLive();await action(); }
+    catch (e) { if(runIsLive())report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
+    finally { const live=runIsLive();runScope.current=null;operationLock.current=false;if(live){setBusy(false);onBusyChange?.(false);} }
   }
 
   function run(raw: string, queued?:QueuedVoice) {
@@ -194,7 +210,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     setActiveRequest(request); log("You", request); setCommand(""); if(compact)setExpanded(false);
     void perform(async () => {
       if(queued){
-        const now=await activeTabInfo();
+        const now=await activeTabInfo();assertRunLive();
         if(now.tabId!==queued.tabId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed since the voice command. Waiting queue cleared; repeat the task on the correct page.");}
       }
       if(profileCommand){clearVoiceQueue();onProfileFill?.();return;}
@@ -212,8 +228,8 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       resetTask(); setLastExport(null);
       if (plan.kind === "unknown") throw new Error(plan.reason);
       setNotice("Reading the active page…");
-      const page = await scanPage();
-      if(queued){const now=await activeTabInfo();if(page.tabId!==queued.tabId||now.tabId!==queued.tabId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed before task execution. Waiting queue cleared.");}}
+      const page = await scanPage(assertRunLive);assertRunLive();
+      if(queued){const now=await activeTabInfo();assertRunLive();if(page.tabId!==queued.tabId||now.tabId!==queued.tabId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed before task execution. Waiting queue cleared.");}}
       if (plan.kind === "fill") {
         const result = resolveAssignments(page.snapshot, plan.assignments);
         if (result.error) throw new Error(result.error + (page.snapshot.fields.length ? " Available fields: " + page.snapshot.fields.map(f => f.label).join(", ").slice(0, 250) : " No eligible text fields."));
@@ -242,7 +258,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       if ((plan.mode === "summary" || plan.mode === "explain") && !source.trim()) throw new Error("No visible page text to use.");
       const generation = { mode: plan.mode, instruction: plan.instruction, saveRequested: plan.saveRequested };
       setNotice("Checking the Action Engine destination without sending task or page text.");
-      const engine = await inspectEngine();
+      const engine = await inspectEngine();assertRunLive();
       if (engine.requiresConsent) {
         setPending({ kind: "provider", page, engine, request: generation, source });
         report(`Approval required for ${engine.routes ? "the provider group" : providerLabel(engine.provider)}. No task or page text sent to the provider.`);
@@ -255,7 +271,8 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   async function completeGeneration(page: BoundPage, request: Generation, source: string, engine: EngineDescriptor, approval?: { confirmed: true; includePageContext: boolean; pairingCode: string; routeReviewed?: true }) {
     await ensureTab(page.tabId);
     setNotice(engine.mode === "local" ? "Generating locally; no page data goes to a cloud provider." : `Generating via ${engine.routes ? "the approved provider group" : providerLabel(engine.provider)} using only the approved text.`);
-    const result = await generateText(engine, request.mode, request.instruction, source, approval);
+    const result = await generateText(engine, request.mode, request.instruction, source, approval, {assertLive:assertRunLive,signal:runScope.current!.controller.signal});
+    assertRunLive();
     if (request.mode === "draft_reply" || request.mode === "draft_text") {
       const matches = page.snapshot.fields.filter(f => /\b(message|reply|comment|feedback|response|description)\b/i.test(f.label));
       if (matches.length === 1) setTarget(matches[0].id);

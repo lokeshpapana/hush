@@ -7,7 +7,7 @@ if (!globalThis.crypto) Object.defineProperty(globalThis,"crypto",{value:webcryp
 class Element {
   constructor(label){this.label=label; this.id=label; this.isConnected=true; this.parentElement=null; this._value="old"; this.type="text"; this.maxLength=-1; this.events=[]; this.eventNames=[];}
   get value(){return this._value;} set value(v){this._value=v;}
-  getAttribute(k){return k==="aria-label"?this.label:null;}
+  getAttribute(k){return k==="aria-label"?this.label:(k==="autocomplete"?this.autocomplete||null:null);}
   getClientRects(){return [{}];} closest(){return null;}
   dispatchEvent(e){this.eventNames.push(e.type);if(e.type==="input"){this.events.push(this.value); this.oninput?.();}}
 }
@@ -122,3 +122,27 @@ assert.throws(()=>scanProfile(),/paused/);
 location.href="https://fixture.invalid/contact";fields=[new Element("Credit card number"),new Element("City")];
 assert.throws(()=>scanProfile(),/paused/);
 console.log("Profile exact review, separate authorization, undo, credentials and payment protection passed (synthetic DOM).");
+
+// OTP labels and explicit autocomplete stay outside both profile scan and normal tasks.
+location.href="https://fixture.invalid/challenge";
+for(const label of ["One-time code","One‑time code","TOTP","HOTP","Two-factor code","One time code","oneTimeCode","2FA code","SMS code","Authenticator code"]){
+ fields=[new Element(label),new Element("College")];
+ assert.throws(()=>scanProfile(),/paused/);
+ assert(!scan().fields.some(f=>f.label===label));
+}
+fields=[new Element("Response"),new Element("College")];fields[0].autocomplete="one-time-code";
+assert.throws(()=>scanProfile(),/paused/);
+assert(!scan().fields.some(f=>f.label==="Response"));
+// Re-check credentials added/changed after review and before any write.
+fields=[new Element("College")];
+profile=scanProfile();fields[0].autocomplete="one-time-code";
+assert.equal((await apply(profile.snapshot.id,[{fieldId:profile.snapshot.fields[0].id,value:"123456"}],true)).ok,false);
+assert.equal(fields[0].value,"old");
+// Duplicate aliases must be ambiguous even on separate 20-field review batches.
+fields=[new Element("Full name"),...Array.from({length:19},(_,i)=>new Element("Detail "+i)),new Element("Your name")];
+const p1=scanProfile(),p2=scanProfile(p1.nextOffset);
+assert.equal(p1.snapshot.fields.length,20);assert.equal(p2.snapshot.fields.length,1);
+assert.equal(p1.snapshot.fields[0].profileAmbiguous,true);
+assert.equal(p2.snapshot.fields[0].profileAmbiguous,true);
+assert(p1.snapshot.fields.slice(1).every(f=>f.profileAmbiguous===false));
+console.log("OTP labels/autocomplete and document-wide cross-batch alias ambiguity passed.");

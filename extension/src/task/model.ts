@@ -87,6 +87,7 @@ function sameEngine(a: EngineDescriptor, b: EngineDescriptor): boolean {
 export async function generateText(
   expected: EngineDescriptor, mode: ActionKind, instruction: string, context: string,
   approval?: { confirmed: true; includePageContext: boolean; pairingCode: string; routeReviewed?: true },
+  lifetime?: {assertLive:()=>void;signal:AbortSignal},
 ): Promise<ModelResult> {
   if (Array.from(instruction).length > 2000 || Array.from(context).length > 6000 || !instruction.trim()) throw new Error("Task exceeds the reviewed text limits.");
   if (expected.requiresConsent && (!approval?.confirmed || (!approval.includePageContext && context !== ""))) {
@@ -94,7 +95,9 @@ export async function generateText(
   }
   if (expected.routes && approval?.routeReviewed !== true) throw new Error("Approve the full ordered provider group before sending.");
   if (expected.requiresPairing && (!approval?.pairingCode || approval.pairingCode.length > 128)) throw new Error("Enter the current local Action Engine pairing code before sending.");
+  lifetime?.assertLive();
   const { socket, descriptor } = await connectEngine();
+  try{lifetime?.assertLive();}catch(error){socket.close();throw error;}
   if (!sameEngine(descriptor, expected)) {
     socket.close();
     throw new Error("Action Engine destination changed. No task or page data was sent; review a new request.");
@@ -105,13 +108,17 @@ export async function generateText(
     const timer = window.setTimeout(() => finish("Generation timed out. No result confirmed; retry after checking the engine."), 120000);
     function finish(error?: string, result?: ModelResult) {
       if (settled) return;
-      settled = true; clearTimeout(timer); socket.close();
+      settled = true; clearTimeout(timer); lifetime?.signal.removeEventListener("abort",onAbort); socket.close();
       if (result) resolve(result); else reject(new Error(error || "Generation failed."));
     }
+    const onAbort=()=>finish("Task cancelled because its panel ended.");
+    lifetime?.signal.addEventListener("abort",onAbort,{once:true});
+    if(lifetime?.signal.aborted){onAbort();return;}
     socket.onerror = () => finish("Action Engine connection failed.");
     socket.onclose = () => finish("Action Engine disconnected before it confirmed a result.");
     socket.onmessage = event => {
       try {
+        lifetime?.assertLive();
         const reply = JSON.parse(event.data);
         const attempted = reply.attemptedProviders;
         const matched = approvedRoutes
@@ -131,7 +138,7 @@ export async function generateText(
       }
     };
     const consent = descriptor.requiresConsent ? { confirmed: true, provider: descriptor.provider, model: descriptor.model, includePageContext: approval!.includePageContext, ...(descriptor.routes ? { routes: approvedRoutes, freeOnly: true, instruction, context } : {}) } : undefined;
-    try { socket.send(JSON.stringify({ type: "generate", version: 1, mode, instruction, context, ...(consent ? { consent, pairingCode: approval!.pairingCode } : {}) })); }
+    try { lifetime?.assertLive();socket.send(JSON.stringify({ type: "generate", version: 1, mode, instruction, context, ...(consent ? { consent, pairingCode: approval!.pairingCode } : {}) })); }
     catch { finish("Action Engine closed before the task could be delivered."); }
   });
 }

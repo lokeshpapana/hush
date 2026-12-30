@@ -46,7 +46,7 @@ with TemporaryDirectory() as d:
         page.goto((dest/"index.html").as_uri())
         select=page.get_by_label("Route")
         select.select_option("groq-whisper")
-        listen=page.get_by_role("button",name="Start Groq Whisper listening")
+        listen=page.get_by_role("button",name="Start Groq Model listening")
         listen.click()
         consent=page.get_by_label("Groq Whisper consent")
         expect(consent).to_be_visible()

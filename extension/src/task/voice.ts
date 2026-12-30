@@ -1,4 +1,4 @@
-import {createLocalWhisperRecognizer,validWhisperPair,isLocalSpeechEngine} from "./localWhisper";
+import {createLocalWhisperRecognizer,validWhisperPair,isLocalSpeechEngine,localSpeechNotice} from "./localWhisper";
 // Local recognition by default. Optional named Groq preview adapter requires fresh explicit session approval.
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
 type Recognition = {
@@ -220,7 +220,7 @@ export class ListeningSession {
       }
       if(remote||companion)this.startTimer=setTimeout(()=>{if(this.isActive(token))this.cancel("Model speech route check timed out. No fallback.");},5000);
       if (((remote||companion)?await (Ctor as GroqConstructor|CompanionConstructor).available({langs:[this.lang]}):await (Ctor as RecognitionConstructor).available!({langs:[this.lang],processLocally:true})) !== "available") {
-        if (token === this.generation) this.cancel(companion?"Local Whisper unavailable or pairing rejected. Start the companion for this extension ID and enter its current code. No fallback.":remote?"Groq Whisper is unavailable. No fallback.":"Local speech language pack unavailable. Install the language pack in a supported browser, or type instead. No online fallback.");
+        if (token === this.generation) this.cancel(companion?localSpeechNotice((Ctor as CompanionConstructor).lastError):remote?"Groq Whisper is unavailable. No fallback.":"Local speech language pack unavailable. Install the language pack in a supported browser, or type instead. No online fallback.");
         return;
       }
       if (!this.isActive(token)) return;
@@ -284,7 +284,7 @@ export class ListeningSession {
         if (token !== this.generation || this.recognition !== r) return;
         // A natural no-speech pause is re-armed on normal end, but only until idle/max timeout.
         if (!remote&&!companion&&event.error === "no-speech" && this.state !== "finishing") return;
-        this.cancel(companion?"Local Whisper session ended after a microphone or companion error. Check the local service and retry; no fallback.":remote?"Groq Whisper session ended after a microphone or transcription error. No fallback.":"Local listening ended because of a microphone or recognition error. No online fallback.");
+        this.cancel(companion?localSpeechNotice(event.error):remote?"Groq Whisper session ended after a microphone or transcription error. No fallback.":"Local listening ended because of a microphone or recognition error. No online fallback.");
       };
       r.onend = () => {
         if (token !== this.generation || this.recognition !== r) return;

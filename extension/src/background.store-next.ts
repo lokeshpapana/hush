@@ -46,8 +46,9 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if(grant&&expires(grant))pending.delete(message.windowId);
     reply(grant&&!expires(grant)?{grant}:{grant:null});
   } else if(message.type==="HUSH_PANEL_CONSUME_ACTIVATION"){
-    if(grant?.token===message.token)pending.delete(message.windowId);
-    reply({ok:true});
+    const consumed=!!grant&&!expires(grant)&&grant.token===message.token;
+    if(consumed||(grant&&expires(grant)))pending.delete(message.windowId);
+    reply({consumed});
   }
   return false;
 });

@@ -52,12 +52,13 @@
   fail(message){status.textContent=message;const cb=this.onerror;this.abort();cb?.({error:"local-model-failure"});}
   stop(){
    if(this.state==="idle")return;
+   if(this.state==="starting"){this.abort();if(status)status.textContent="Local mic off.";this.onend?.();return;}
    const g=this.generation,sid=this.sid;this.state="finishing";this.clearInput();
    this.chain.then(async()=>{
     if(this.generation!==g||!sid)return;
     const out=await this.request("stop",undefined,sid);
     if(this.generation===g&&out.text)this.onresult?.({resultIndex:0,results:[{isFinal:true,0:{transcript:out.text}}]})
-   }).catch(()=>{}).finally(()=>{if(this.generation===g){this.state="idle";this.sid=null;status.textContent="Local mic off.";this.onend?.()}})
+   }).then(()=>{if(this.generation===g){this.state="idle";this.sid=null;status.textContent="Local mic off.";this.onend?.()}}).catch(()=>{if(this.generation===g){this.state="idle";this.sid=null;status.textContent="Local mic off; final speech could not be completed.";this.onerror?.({error:"local-model-stop-failed"});this.onend?.()}})
   }
   abort(){const sid=this.sid;this.generation++;this.state="idle";this.sid=null;this.clearInput();if(sid)this.request("abort",undefined,sid).catch(()=>{});}
  }

@@ -34,8 +34,11 @@ export function SidePanelBoundary({privacyUrl}:{privacyUrl:string}) {
         const proof=await chrome.scripting.executeScript({target:{tabId:raw.tabId,documentIds:[raw.documentId]},func:()=>null});
         if(!alive||stamp!==generation)return;
         if(!proof.some(r=>r.frameId===0&&r.documentId===raw.documentId)||!validActivation(raw)||document.visibilityState!=="visible"){stale();return;}
+        // A proof and an earlier GET reply can be stale after switching away and back.
+        const consumed=await chrome.runtime.sendMessage({type:"HUSH_PANEL_CONSUME_ACTIVATION",windowId:raw.windowId,token:raw.token});
+        if(!alive||stamp!==generation)return;
+        if(consumed?.consumed!==true||!validActivation(raw)||document.visibilityState!=="visible"){stale();return;}
         candidate=null;usedTokens.add(raw.token);current=raw;assignPanelTarget(raw);setGrant(raw);
-        void chrome.runtime.sendMessage({type:"HUSH_PANEL_CONSUME_ACTIVATION",windowId:raw.windowId,token:raw.token}).catch(()=>{});
       }catch{if(alive&&stamp===generation)stale();}
     };
     const checkActive=async()=>{

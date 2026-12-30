@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {build} from "esbuild";
-const bundled=await build({stdin:{contents:"export * from './src/task/localWhisper'; export {ListeningSession,localRecognizer} from './src/task/voice';",resolveDir:process.cwd(),loader:"ts"},define:{__HUSH_LOCAL_WHISPER_COMPANION__:"true"},bundle:true,write:false,platform:"node",format:"esm"});
-const {createLocalWhisperRecognizer,requestLocalWhisperPermission,pcm16,validWhisperPair,localRecognizer,ListeningSession,localWhisperEdition}=await import("data:text/javascript;base64,"+Buffer.from(bundled.outputFiles[0].text).toString("base64"));
+const bundled=await build({stdin:{contents:"export * from './src/task/localWhisper'; export {ListeningSession,localRecognizer} from './src/task/voice'; export {enableMicrophone,microphoneFailure} from './src/mic-permission/permission';",resolveDir:process.cwd(),loader:"ts"},define:{__HUSH_LOCAL_WHISPER_COMPANION__:"true"},bundle:true,write:false,platform:"node",format:"esm"});
+const {createLocalWhisperRecognizer,requestLocalWhisperPermission,pcm16,validWhisperPair,localRecognizer,ListeningSession,localWhisperEdition,localSpeechNotice,enableMicrophone,microphoneFailure}=await import("data:text/javascript;base64,"+Buffer.from(bundled.outputFiles[0].text).toString("base64"));
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const PAIR="synthetic_pair_reference_01", SID="synthetic_session_reference";
@@ -16,7 +16,7 @@ assert.deepEqual([view.getInt16(0,true),view.getInt16(2,true),view.getInt16(4,tr
 assert.throws(()=>pcm16(new Float32Array(4095)));
 const makeResponse=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json"}});
 function fixture(){
- let calls=[], packets=[], medias=0, tracks=[], contexts=[], results=[], resultFlags=[], warnings=[], replies=[], active=0, failures=0;
+ let calls=[], packets=[], medias=0, tracks=[], contexts=[], results=[], resultFlags=[], warnings=[], replies=[], active=0, failures=0, errorCodes=[];
  let status={ready:true,engine:"Whisper base offline",sampleRate:16000,remote:false};
  let startResponse,chunkResponse;
  const node=()=>({connect(){},disconnect(){this.disconnected=true;}});
@@ -32,8 +32,8 @@ function fixture(){
   audioContext(){const processor=node();const context={sampleRate:16000,resume:async()=>{},createMediaStreamSource:node,createScriptProcessor:(size,a,b)=>(assert.deepEqual([size,a,b],[4096,1,1]),processor),createGain:()=>({...node(),gain:{value:1}}),destination:{},close:async()=>{context.closed=true;},processor};contexts.push(context);return context;}
  };
  const Ctor=createLocalWhisperRecognizer(PAIR,deps),r=new Ctor();
- r.onaudiostart=()=>active++;r.onresult=e=>{results.push(e.results[0][0].transcript);resultFlags.push(e.results[0].isFinal);};r.onstatus=s=>warnings.push(s);r.onerror=()=>failures++;
- return {Ctor,r,calls,packets,tracks,contexts,results,resultFlags,warnings,replies,setStatus:v=>status=v,setStart:v=>startResponse=v,setChunk:v=>chunkResponse=v,medias:()=>medias,active:()=>active,failures:()=>failures,
+ r.onaudiostart=()=>active++;r.onresult=e=>{results.push(e.results[0][0].transcript);resultFlags.push(e.results[0].isFinal);};r.onstatus=s=>warnings.push(s);r.onerror=e=>{failures++;errorCodes.push(e.error);};
+ return {Ctor,r,deps,calls,packets,tracks,contexts,results,resultFlags,warnings,replies,errorCodes,setStatus:v=>status=v,setStart:v=>startResponse=v,setChunk:v=>chunkResponse=v,medias:()=>medias,active:()=>active,failures:()=>failures,
    audio:()=>contexts.at(-1).processor.onaudioprocess?.({inputBuffer:{getChannelData:()=>signal}})};
 }
 const f=fixture();
@@ -71,7 +71,36 @@ const fast=fixture();
 const paced=new ListeningSession((state,notice)=>{if(state==="listening")fastReady=true;},()=>assert.fail(),()=>undefined,1000,800,5,t=>fastCommands.push(t),undefined,()=>undefined,pair=>class extends fast.Ctor{constructor(){super();fastInstances.push(this);}});
 await paced.start("en-US",true,{route:"local-whisper",confirmed:true,pairingCode:PAIR});await tick();assert(fastReady);
 fastInstances[0].onresult({resultIndex:0,results:[{isFinal:false,0:{transcript:"Hush. Fill Subject with Fast"}}]});await wait(120);assert.deepEqual(fastCommands,[]);
-fastInstances[0].onresult({resultIndex:0,results:[{isFinal:true,0:{transcript:"Hush. Fill Subject with Fast"}}]});await wait(95);
-assert.deepEqual(fastCommands,["Fill Subject with Fast"]);await wait(100);assert.equal(fastCommands.length,1);paced.stop();
+let scheduled;const realTimer=globalThis.setTimeout;
+try{
+ globalThis.setTimeout=(callback,ms,...args)=>{if(ms<=350){scheduled={callback,ms,args};return realTimer(()=>{},1000);}return realTimer(callback,ms,...args);};
+ fastInstances[0].onresult({resultIndex:0,results:[{isFinal:true,0:{transcript:"Hush. Fill Subject with Fast"}}]});
+}finally{globalThis.setTimeout=realTimer;}
+assert(scheduled);assert(scheduled.ms<=50,"Paired final timer must be 50ms or less");assert.deepEqual(fastCommands,[]);
+scheduled.callback(...scheduled.args);assert.deepEqual(fastCommands,["Fill Subject with Fast"]);
+await wait(100);assert.equal(fastCommands.length,1);paced.stop();
 console.log("PASS paired model final debounce ≤50ms, no interim dispatch or duplicate work item.");
 console.log("Local companion: exact optional permission, paired fixed localhost only, PCM boundary, sequence/receipt, warning recovery, abort/race/backlog, no fallback/credential persistence and hands-free command fencing passed (synthetic).");
+
+// New approved recognizer may not start while old /start is unresolved.
+const old=fixture(),next=fixture();let resolveOld;
+old.setStart(new Promise(r=>resolveOld=r));
+assert.equal(await old.Ctor.available({langs:["en-US"]}),"available");old.r.start();await tick();old.r.abort();
+assert.equal(await next.Ctor.available({langs:["en-US"]}),"available");next.r.start();await tick();
+assert(!next.calls.some(c=>c.url.endsWith("/start")));
+resolveOld(makeResponse({session:SID,sampleRate:16000}));await tick();await tick();
+assert(old.calls.some(c=>c.url.endsWith("/abort")));assert(next.calls.some(c=>c.url.endsWith("/start")));assert.equal(old.medias(),0);next.r.abort();await tick();
+// Sanitized permission helper stops every track on success and never forwards raw error.
+let helperRequests=0,helperStops=0;
+assert.equal(await enableMicrophone(async()=>{helperRequests++;return{getAudioTracks:()=>[{}],getTracks:()=>[{stop(){helperStops++;}},{stop(){helperStops++;}}]};}),"ready");
+assert.equal(helperRequests,1);assert.equal(helperStops,2);
+assert.equal(await enableMicrophone(async()=>{helperRequests++;throw Error("unseen")},()=>false),"mic-unavailable");assert.equal(helperRequests,1);
+assert.equal(await enableMicrophone(async()=>{throw {name:"NotAllowedError",message:"private detail"};}),"mic-denied");
+assert(!localSpeechNotice("private raw message").includes("private raw message"));
+assert.equal(microphoneFailure({name:"NotFoundError"}),"mic-missing");
+assert.equal(microphoneFailure({name:"NotReadableError"}),"mic-busy");
+const micFail=fixture();micFail.deps.getMedia=async()=>{throw {name:"NotAllowedError",message:"private raw device name"};};
+await micFail.Ctor.available({langs:["en-US"]});micFail.r.start();await tick();await tick();assert.deepEqual(micFail.errorCodes,["mic-denied"]);assert(micFail.calls.some(c=>c.url.endsWith("/abort")));
+const sampleFail=fixture();sampleFail.deps.audioContext=()=>({sampleRate:48000,close:async()=>{}});
+await sampleFail.Ctor.available({langs:["en-US"]});sampleFail.r.start();await tick();await tick();assert.deepEqual(sampleFail.errorCodes,["context-rate"]);assert(sampleFail.tracks[0].stopped);
+console.log("PASS serialized accepted-start cleanup, permission-only track shutdown, exact sanitized microphone/context error codes.");

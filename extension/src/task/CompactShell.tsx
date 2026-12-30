@@ -56,12 +56,12 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
     }catch{setPackMessage("Browser could not install local speech pack. Type instead.");}
     finally{setPackBusy(false);}
   }
-  useEffect(()=>{if(silentAfterTask&&!busy){setSilentAfterTask(false);setActivity(null);setSettings(false);setSpeechRoute(defaultSpeechRoute);setMode("silent");}},[silentAfterTask,busy]);
+  useEffect(()=>{if(silentAfterTask&&!busy){setSilentAfterTask(false);setActivity(null);setSettings(false);setSpeechRoute(defaultSpeechRoute);if(defaultSpeechRoute!=="local")setListenMode("session");setMode("silent");}},[silentAfterTask,busy]);
   function choose(next:Mode){
     if(busy){if(next==="silent"){window.dispatchEvent(new Event("hush-voice-stop"));window.dispatchEvent(new Event("hush-dictation-start"));setSilentAfterTask(true);}return;}
     setSettings(false);
     setActivity(null);
-    if(next==="silent")setSpeechRoute(defaultSpeechRoute);
+    if(next==="silent"){setSpeechRoute(defaultSpeechRoute);if(defaultSpeechRoute!=="local")setListenMode("session");}
     setRequestedFill(false);
     setMode(next);
     // The task voice/speech components are unmounted when leaving Tasks.

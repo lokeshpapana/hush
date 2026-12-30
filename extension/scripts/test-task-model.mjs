@@ -106,3 +106,11 @@ const {readFileSync}=await import("node:fs");
 const routeVectors=JSON.parse(readFileSync(new URL("../../test-fixtures/provider-route-unicode.json",import.meta.url),"utf8"));
 for(const {instruction,first} of routeVectors)assert.equal(resolveProviderRoutes([nvidia,groq,cf],instruction)[0].provider,first,instruction);
 console.log("PASS shared Unicode route classification vectors.");
+
+// Cancellation after initial engine handshake must prevent any old page data transmission.
+actual=local;routeResponse=undefined;const lifetimeExpected=await inspectEngine();payloads=[];
+const controller=new AbortController();let checks=0;
+await assert.rejects(()=>generateText(lifetimeExpected,"answer","Fixture task","old page text",undefined,
+ {assertLive(){if(++checks>1)throw Error("Task cancelled");},signal:controller.signal}),/cancelled/);
+assert.deepEqual(payloads,[{type:"hello",version:1}]);
+console.log("PASS revoked operation after descriptor handshake cannot transmit task or old page data.");

@@ -18,6 +18,9 @@ for (const dir of ["dist", "dist-lite", ...["dist-firefox", "dist-firefox-lite",
     assert.equal(manifest.side_panel?.default_path, "src/popup.store-next/index.html");
     assert.equal(manifest.action.default_popup, undefined);
     assert.deepEqual(manifest.optional_host_permissions, ["http://127.0.0.1/*"]);
+    assert.ok(existsSync(join(dir,"src/mic-permission/index.html")));
+    const helper=readFileSync(join(dir,"src/mic-permission/main.js"),"utf8");
+    assert.ok(helper.includes("getUserMedia")&&!helper.includes("fetch(")&&!helper.includes("WebSocket"));
   } else {assert.deepEqual(manifest.permissions, ["activeTab", "scripting"]);assert.deepEqual(manifest.optional_host_permissions||[],[]);}
   assert.deepEqual(manifest.host_permissions, []);
   if (dir.includes("firefox")) {
