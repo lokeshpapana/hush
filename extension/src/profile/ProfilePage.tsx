@@ -1,3 +1,4 @@
+import {guardPanelTab,scopedSendMessage,scopedExecuteScript} from "../panel/target";
 import {useEffect,useRef,useState} from "react";
 import {createVault,deleteVault,hasVault,saveVault,unlockVault,type Unlocked} from "./vault";
 import {allowedProfileValue,classifyProfileFields,profileKey,validateEntries,type ProfileEntry} from "./policy";
@@ -11,6 +12,7 @@ type Review={tab:number;origin:string;snapshot:Snapshot;fields:FieldReview[];nex
 
 async function activeTab():Promise<number>{
  const [tab]=await api.tabs.query({active:true,currentWindow:true});
+ guardPanelTab(tab);
  if(typeof tab?.id!=="number")throw Error("Open an ordinary form first.");
  return tab.id;
 }
@@ -58,8 +60,8 @@ export function ProfilePage({undoBridge,onBusyChange,requestFill=false}:{undoBri
   if(!v)throw Error("Unlock your profile first.");
   const tab=await activeTab();
   let r:{ok:boolean;snapshot?:Snapshot;origin?:string;pageKey?:string;nextOffset?:number|null;error?:string}|undefined;
-  try{r=await api.tabs.sendMessage(tab,{type:"HUSH_PROFILE_SCAN",offset});}catch{
-    try{await api.scripting.executeScript({target:{tabId:tab},files:["src/content-script.js"]});r=await api.tabs.sendMessage(tab,{type:"HUSH_PROFILE_SCAN",offset});}
+  try{r=await scopedSendMessage(api, tab,{type:"HUSH_PROFILE_SCAN",offset});}catch{
+    try{await scopedExecuteScript(api,tab,["src/content-script.js"]);r=await scopedSendMessage(api, tab,{type:"HUSH_PROFILE_SCAN",offset});}
     catch{throw Error("Hush cannot access this browser page.");}
   }
   if(await activeTab()!==tab)throw Error("Active page changed. Review again.");
@@ -83,7 +85,7 @@ export function ProfilePage({undoBridge,onBusyChange,requestFill=false}:{undoBri
   }
   next=validateEntries(next);
   if(await activeTab()!==active.tab)throw Error("Active page changed. Review again.");
-  const receipt:Receipt=await api.tabs.sendMessage(active.tab,{type:"HUSH_PROFILE_APPLY",snapshotId:active.snapshot.id,mutations:chosen.map(f=>({fieldId:f.id,value:f.value}))});
+  const receipt:Receipt=await scopedSendMessage(api, active.tab,{type:"HUSH_PROFILE_APPLY",snapshotId:active.snapshot.id,mutations:chosen.map(f=>({fieldId:f.id,value:f.value}))});
   if(!receipt?.ok||!receipt.undoId)throw Error(receipt?.error||"No verified field changes.");
   undoBridge.current={tabId:active.tab,undoId:receipt.undoId};
   setReview(null);
@@ -95,7 +97,7 @@ export function ProfilePage({undoBridge,onBusyChange,requestFill=false}:{undoBri
  async function undo(){
   const ref=undoBridge.current;if(!ref)throw Error("No current edit to undo.");
   if(await activeTab()!==ref.tabId)throw Error("Return to the reviewed tab first.");
-  const r:Receipt=await api.tabs.sendMessage(ref.tabId,{type:"HUSH_TASK_UNDO",undoId:ref.undoId});
+  const r:Receipt=await scopedSendMessage(api, ref.tabId,{type:"HUSH_TASK_UNDO",undoId:ref.undoId});
   if(!r?.ok){undoBridge.current=null;throw Error(r?.error||"Undo could not be verified.");}
   undoBridge.current=null;report("Restored "+r.applied+" verified fields.");
  }

@@ -7,13 +7,17 @@ for (const dir of ["dist", "dist-lite", ...["dist-firefox", "dist-firefox-lite",
   for (const path of [
     manifest.background.service_worker || manifest.background.page,
     ...(manifest.background.page ? ["service-worker-loader.js"] : []),
-    manifest.action.default_popup,
+    manifest.side_panel?.default_path || manifest.action.default_popup,
     "src/content-script.js",
     ...Object.values(manifest.icons),
   ]) {
     assert.ok(existsSync(join(dir, path)), `${dir}: missing ${path}`);
   }
-  assert.deepEqual(manifest.permissions, ["activeTab", "scripting"]);
+  if (dir === "dist-edge-store-next") {
+    assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "sidePanel"]);
+    assert.equal(manifest.side_panel?.default_path, "src/popup.store-next/index.html");
+    assert.equal(manifest.action.default_popup, undefined);
+  } else assert.deepEqual(manifest.permissions, ["activeTab", "scripting"]);
   assert.deepEqual(manifest.host_permissions, []);
   if (dir.includes("firefox")) {
     assert.ok(!manifest.background.service_worker);

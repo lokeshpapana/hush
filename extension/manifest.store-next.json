@@ -1,19 +1,19 @@
 {
   "manifest_version": 3,
-  "name": "Hush Lite — Browser Tasks",
+  "name": "Hush Lite \u2014 Browser Tasks",
   "version": "1.1.0",
   "description": "Free reviewed browser tasks, guided steps, local voice listening and text-only chat. Optional AI companion.",
   "permissions": [
     "activeTab",
-    "scripting"
+    "scripting",
+    "sidePanel"
   ],
   "host_permissions": [],
   "background": {
-    "service_worker": "src/background.store.ts",
+    "service_worker": "src/background.store-next.ts",
     "type": "module"
   },
   "action": {
-    "default_popup": "src/popup.store-next/index.html",
     "default_title": "Hush Lite",
     "default_icon": {
       "16": "icons/store-16.png",
@@ -36,5 +36,8 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:9138"
+  },
+  "side_panel": {
+    "default_path": "src/popup.store-next/index.html"
   }
 }

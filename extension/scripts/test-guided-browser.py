@@ -41,6 +41,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
 
 def run(exe,edition):
+    if edition == "store-next":
+        raise RuntimeError("Store-next now requires a real toolbar-activated visible side panel. A headless extension tab is not that surface. See HUSH_SIDEPANEL_REVIEW_20261230.md; use Lite/Full for the existing DOM guide fixture.")
     server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
