@@ -53,6 +53,15 @@ class Suite(unittest.TestCase):
    code,d,_=self.req("/stt/chunk",p,{"X-Hush-Session":sid,"X-Hush-Sequence":str(seq),"Content-Type":"application/octet-stream"});seq+=1
    self.assertEqual(code,200,d);self.assertFalse(d["final"]);time.sleep(.02)
   self.assertTrue(self.engine.active)
+ def test_oversized_transcript_not_truncated(self):
+  self.engine.transcribe=lambda pcm,cancelled:"Hush, fill Feedback with "+"x"*2018
+  sid=self.req("/stt/start",b"")[1]["session"];seq=0;warnings=[]
+  voiced=struct.pack("<h",1400)*(PACKET_MAX//2)
+  for p in [voiced]*3+[bytes(PACKET_MAX)]*8:
+   code,d,_=self.req("/stt/chunk",p,{"X-Hush-Session":sid,"X-Hush-Sequence":str(seq),"Content-Type":"application/octet-stream"});seq+=1
+   self.assertEqual(code,200,d);self.assertFalse(d["final"]);self.assertEqual(d["text"],"");time.sleep(.02)
+   if d.get("warning"):warnings.append(d["warning"])
+  self.assertEqual(len(warnings),1);self.assertTrue(self.engine.active)
  def test_low_confidence_is_nonfatal(self):
   def bad(pcm,cancelled):raise LowConfidence("uncertain")
   self.engine.transcribe=bad

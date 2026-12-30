@@ -16,15 +16,14 @@ persistent task history or a developer-operated data collection endpoint. The op
 
 Listening is always an explicit, visible user-started activity. The
 recommended speech route in this candidate is the separately installed
-local model companion. Hush requests microphone access only after you
+local model companion. For that companion route, Hush requests microphone access only after you
 choose listening, enter the current pairing code shown by that companion,
 explicitly approve the optional localhost connection, and the paired
 service reports its verified offline model. It sends bounded 16 kHz mono
 PCM blocks solely to the exact paired service on
 `http://127.0.0.1:8878`. The companion is pinned to the actual extension
 origin and authenticates each request with a temporary pairing code.
-Audio and transcripts stay on the local computer; neither Hush nor the
-companion writes raw recordings or retains audio files. Model weights,
+Audio stays on the local computer; neither Hush nor the companion writes raw recordings or retains audio files. A spoken task's text may be sent to a separately configured provider only after you review and approve the exact text/destination; no speech audio is sent to a text provider. Model weights,
 runtime and API keys are not bundled. Installing or downloading a model is
 a separate owner choice. The local pairing code stays in memory and is
 not sent to a provider. The current Whisper Base companion supports final
