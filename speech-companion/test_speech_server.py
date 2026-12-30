@@ -42,6 +42,14 @@ class Suite(unittest.TestCase):
   self.assertEqual(len(results),2);self.assertEqual(len(self.calls),2)
   self.assertEqual(self.req('/stt/abort',b'',{'X-Hush-Session':sid})[0],200)
   self.assertEqual(self.req('/stt/chunk',bytes(PACKET_MAX),{'X-Hush-Session':sid,'X-Hush-Sequence':str(seq),'Content-Type':'application/octet-stream'})[0],409)
+ def test_noise_annotation_not_a_transcript(self):
+  self.engine.transcribe=lambda pcm,cancelled:"[BLANK_AUDIO]"
+  sid=self.req("/stt/start",b"")[1]["session"];seq=0
+  voiced=struct.pack("<h",1400)*(PACKET_MAX//2)
+  for p in [voiced]*3+[bytes(PACKET_MAX)]*8:
+   code,d,_=self.req("/stt/chunk",p,{"X-Hush-Session":sid,"X-Hush-Sequence":str(seq),"Content-Type":"application/octet-stream"});seq+=1
+   self.assertEqual(code,200,d);self.assertFalse(d["final"]);time.sleep(.02)
+  self.assertTrue(self.engine.active)
  def test_decoder_recovery(self):
   attempts=[]
   def transcribe(pcm,cancelled):

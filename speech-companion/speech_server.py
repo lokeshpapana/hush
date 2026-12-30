@@ -9,6 +9,7 @@ RATE=16000
 PACKET_MAX=8192
 MAX_PCM=RATE*2*8
 MAX_WAITING=3
+NON_SPEECH_RE=re.compile(r"^\s*(?:\[(?:BLANK_AUDIO|SOUND|MUSIC|NOISE|SILENCE|INAUDIBLE|APPLAUSE)\]|\((?:BLANK_AUDIO|SOUND|MUSIC|NOISE|SILENCE|INAUDIBLE|APPLAUSE)\))\s*[.!]?\s*$",re.IGNORECASE)
 ORIGIN_RE=re.compile(r"(?:chrome-extension://[a-p]{32}|moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\Z")
 class SpeechError(RuntimeError): pass
 class Engine:
@@ -38,6 +39,8 @@ class Engine:
             if self.active and epoch==self.epoch:
                 try:
                     text=f.result();self.failures=0
+                    if not text or NON_SPEECH_RE.fullmatch(text):
+                        text="";self.noise=min(500.,max(self.noise,160.)*1.12)
                 except Exception:
                     self.failures+=1
                     if self.failures>=3:raise SpeechError("Three local decoder errors; restart listening.") from None
