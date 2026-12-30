@@ -101,9 +101,13 @@ export class ListeningSession {
   private finalText = "";
   private lang = "";
   private stopReason = "";
+  private handsfree = false;
+  private pausedForSpeech = false;
+  private utteranceTimer?: ReturnType<typeof setTimeout>;
+  private utterance = "";
   constructor(private readonly update: Update, private readonly transcript: (text: string) => void,
     private readonly detect = localRecognizer, private readonly maxMs = 900_000, private readonly idleMs = 300_000,
-    private readonly rearmMs = 250) {}
+    private readonly rearmMs = 250, private readonly command?: (text:string)=>void, private readonly commandPauseMs=1000) {}
   private report(state: VoiceState, notice: string, preview = "") { this.state = state; this.update(state, notice, preview); }
   private release() {
     const r = this.recognition; this.recognition = undefined;
@@ -111,9 +115,9 @@ export class ListeningSession {
   }
   private reset() {
     this.generation++;
-    clearTimeout(this.rearmTimer); clearTimeout(this.maxTimer); clearTimeout(this.idleTimer); clearTimeout(this.finishTimer); clearTimeout(this.startTimer);
+    clearTimeout(this.rearmTimer); clearTimeout(this.maxTimer); clearTimeout(this.idleTimer); clearTimeout(this.finishTimer); clearTimeout(this.startTimer); clearTimeout(this.utteranceTimer);
     this.release();
-    this.finalText = ""; this.state = "idle"; this.stopReason = "";
+    this.finalText = ""; this.utterance="";this.handsfree=false;this.pausedForSpeech=false; this.state = "idle"; this.stopReason = "";
   }
   private finish() {
     const text = this.finalText.trim();
@@ -129,18 +133,40 @@ export class ListeningSession {
   dispose() { this.reset(); }
   private refreshIdle() {
     clearTimeout(this.idleTimer);
+    if(this.handsfree)return;
     this.idleTimer = setTimeout(() => this.stop("Session ended after 5 minutes without final speech."), this.idleMs);
   }
-  async start(lang: string) {
+  async start(lang: string, handsfree=false) {
     if (this.state !== "idle") return;
+    this.handsfree=handsfree&&!!this.command;
     this.lang = lang;
     const token = ++this.generation;
     this.report("checking", "Checking the local speech language pack for this session…");
-    this.maxTimer = setTimeout(() => this.stop("Session reached its 15-minute limit."), this.maxMs);
+    if(!this.handsfree)this.maxTimer = setTimeout(() => this.stop("Session reached its 15-minute limit."), this.maxMs);
     this.refreshIdle();
     await this.arm(token);
   }
-  private isActive(token: number) { return token === this.generation && this.state !== "finishing" && this.state !== "idle"; }
+  private isActive(token: number) { return token === this.generation && !this.pausedForSpeech && this.state !== "finishing" && this.state !== "idle"; }
+  private dispatchUtterance(){
+    if(!this.handsfree||this.pausedForSpeech||this.state==="idle"||this.state==="finishing")return;
+    const spoken=this.utterance.trim();this.utterance="";
+    const command=/^hush[\s,:-]+(.+)$/is.exec(spoken)?.[1]?.trim();
+    if(!command){this.report(this.state,"Listening. Begin a command with Hush.",spoken);return;}
+    if(Array.from(command).length>2000){this.report(this.state,"Command was too long. Say a shorter instruction.");return;}
+    this.command?.(command);
+    this.report(this.state,"Command queued. Still listening for the next Hush command.",spoken);
+  }
+  suspendForSpeech():boolean{
+    if(!this.handsfree||this.state==="idle"||this.state==="finishing")return false;
+    if(this.pausedForSpeech)return true;
+    this.pausedForSpeech=true;this.generation++;clearTimeout(this.rearmTimer);clearTimeout(this.startTimer);clearTimeout(this.utteranceTimer);this.utterance="";
+    this.release();this.report("checking","Speaking reply · microphone paused to prevent echo.");
+    return true;
+  }
+  resumeAfterSpeech(){
+    if(!this.handsfree||!this.pausedForSpeech||this.state==="idle")return;
+    this.pausedForSpeech=false;this.report("checking","Reply finished · reconnecting microphone…");void this.arm(this.generation);
+  }
   private async arm(token: number) {
     if (!this.isActive(token)) return;
     try {
@@ -162,12 +188,24 @@ export class ListeningSession {
       const active = () => {
         if (token !== this.generation || this.recognition !== r || this.state === "finishing") return;
         clearTimeout(this.startTimer);
-        this.report("listening","Microphone active. Speak now; stop to review.",this.finalText);
+        this.report("listening",this.handsfree?"Microphone active. Say Hush followed by a task.":"Microphone active. Speak now; stop to review.",this.handsfree?this.utterance:this.finalText);
       };
       r.onaudiostart = active;
       r.onresult = e => {
         if (token !== this.generation || this.recognition !== r) return;
         if (this.state === "checking") active();
+        if(this.handsfree){
+          let interim="", final="";
+          for(let i=e.resultIndex;i<e.results.length;i++){const part=e.results[i][0].transcript.trim();if(e.results[i].isFinal)final+=" "+part;else interim+=" "+part;}
+          if(final.trim()){
+            this.utterance=(this.utterance+" "+final.trim()).trim();
+            if(Array.from(this.utterance).length>2000){this.utterance="";clearTimeout(this.utteranceTimer);this.report("listening","Command was too long. Say a shorter instruction.");return;}
+          }
+          clearTimeout(this.utteranceTimer);
+          if(this.utterance&&(!interim.trim()))this.utteranceTimer=setTimeout(()=>this.dispatchUtterance(),this.commandPauseMs);
+          this.report("listening","Heard speech · say Hush before a task.",Array.from((this.utterance+" "+interim).trim()).slice(0,2000).join(""));
+          return;
+        }
         let received = false, interim = "";
         for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) {
           const segment = e.results[i][0].transcript.trim();
@@ -201,10 +239,10 @@ export class ListeningSession {
         if (this.state === "finishing") return this.finish();
         // The browser may close a continuous recognizer after a pause. Re-check local support and
         // re-arm only within the same explicitly started, visible, bounded session.
-        this.report("checking", "Microphone paused · reconnecting…", this.finalText);
+        this.report("checking", "Microphone paused · reconnecting…", this.handsfree?this.utterance:this.finalText);
         this.rearmTimer = setTimeout(() => { void this.arm(token); }, this.rearmMs);
       };
-      this.report("checking","Waiting for browser microphone access…",this.finalText);
+      this.report("checking","Waiting for browser microphone access…",this.handsfree?this.utterance:this.finalText);
       this.startTimer=setTimeout(()=>{if(token===this.generation&&this.recognition===r)this.cancel("Microphone did not start. Check browser permission and language support.");},10000);
       r.start();
     } catch {
@@ -213,6 +251,7 @@ export class ListeningSession {
   }
   stop(reason = "Listening session stopped.") {
     if (this.state === "idle" || this.state === "finishing") return;
+    if(this.handsfree){this.cancel(reason+" Microphone off; uncompleted speech discarded.");return;}
     this.stopReason = reason;
     clearTimeout(this.rearmTimer); clearTimeout(this.maxTimer); clearTimeout(this.idleTimer); clearTimeout(this.startTimer);
     const r = this.recognition;

@@ -1,4 +1,4 @@
-import { useRef, useState, type MutableRefObject, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type FormEvent, type ReactNode } from "react";
 import { planTask, resolveAssignments } from "./planner";
 import { GuidePanel } from "../guide/GuidePanel";
 import { inspectEngine, generateText, providerLabel, resolveProviderRoutes, type EngineDescriptor, type ResultMethod } from "./model";
@@ -19,13 +19,15 @@ type Pending =
   | { kind: "provider"; page: BoundPage; engine: EngineDescriptor; request: Generation; source: string }
   | { kind: "generated"; page: BoundPage; text: string; mode: ActionKind; model: string; method: ResultMethod; timingMs: number; engine: EngineDescriptor };
 export type UndoRef = { tabId: number; undoId: string };
+type QueuedVoice = {id:number;request:string;tabId:number;url:string|null};
 type Entry = { who: "You" | "Hush"; text: string };
 
-async function activeTab(): Promise<number> {
-  const [tab] = await actionsApi.tabs.query({ active: true, currentWindow: true });
-  if (typeof tab?.id !== "number") throw new Error("No active browser tab.");
-  return tab.id;
+async function activeTabInfo():Promise<{tabId:number;url:string|null}> {
+  const [tab] = await actionsApi.tabs.query({active:true,currentWindow:true});
+  if(typeof tab?.id!=="number")throw Error("No active browser tab.");
+  return {tabId:tab.id,url:typeof tab.url==="string"?tab.url:null};
 }
+async function activeTab(): Promise<number> {return (await activeTabInfo()).tabId;}
 
 async function scanPage(): Promise<BoundPage> {
   const tabId = await activeTab();
@@ -56,11 +58,17 @@ function download(text: string, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange, compactBar, onProfileFill }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void; compactBar?: (setText: (text:string)=>void, disabled:boolean, expanded:boolean, toggle:()=>void)=>ReactNode; onProfileFill?:()=>void } = {}) {
+export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange, compactBar, onProfileFill }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void; compactBar?: (setText: (text:string)=>void, disabled:boolean, expanded:boolean, toggle:()=>void,enqueue:(text:string)=>void,clearQueue:()=>void)=>ReactNode; onProfileFill?:()=>void } = {}) {
   const [command, setCommand] = useState("");
   const [expanded,setExpanded]=useState(false);
   const compact=!!compactBar;
   const [busy, setBusy] = useState(false);
+  const operationLock=useRef(false);
+  const [voiceQueue,setVoiceQueue]=useState<QueuedVoice[]>([]);
+  const [queueInfo,setQueueInfo]=useState("");
+  const queueEpoch=useRef(0),queueSequence=useRef(0);
+  const queueChain=useRef<Promise<void>>(Promise.resolve());
+  const queueCount=useRef(0);
   const [pending, setPending] = useState<Pending | null>(null);
   const [target, setTarget] = useState("");
   const [pairingCode, setPairingCode] = useState("");
@@ -80,6 +88,38 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     setNotice(text); setError(failed); log("Hush", text);
   }
   function resetTask() { setPending(null); setTarget(""); setTableId(""); }
+  function clearVoiceQueue(){
+    queueEpoch.current++;queueCount.current=0;setVoiceQueue([]);setQueueInfo("");
+  }
+  function enqueueVoice(raw:string){
+    const request=raw.trim();
+    if(!request||Array.from(request).length>2000)return;
+    const plan=planTask(request);
+    if(plan.kind==="control"){
+      setQueueInfo("Use the visible review controls to approve, undo or save. Voice cannot confirm a pending action.");
+      return;
+    }
+    if(queueCount.current>=6){setQueueInfo("Queue full. Finish or clear waiting tasks.");return;}
+    queueCount.current++;
+    const epoch=queueEpoch.current, id=++queueSequence.current;
+    queueChain.current=queueChain.current.then(async()=>{
+      try{
+        const page=await activeTabInfo();
+        if(epoch!==queueEpoch.current)return;
+        setVoiceQueue(old=>[...old,{id,request,...page}]);setQueueInfo("");
+      }catch{if(epoch===queueEpoch.current){queueCount.current--;setQueueInfo("No browser page attached. Try again.");}}
+    });
+  }
+  // Start the next command once the previous one has a confirmed completion or has been dismissed.
+  // A pending review blocks dispatch; the microphone and queue can remain active.
+  useEffect(()=>{
+    if(!compact||busy||pending||operationLock.current||!voiceQueue.length)return;
+    const next=voiceQueue[0];queueCount.current=Math.max(0,queueCount.current-1);
+    setVoiceQueue(old=>old.filter(v=>v.id!==next.id));
+    run(next.request,next);
+    // run synchronously takes the operation lock before its first await.
+  },[compact,busy,pending,voiceQueue]);
+  useEffect(()=>()=>{queueEpoch.current++;queueCount.current=0;},[]);
 
   async function ensureTab(tabId: number) {
     if (await activeTab() !== tabId) throw new Error("The reviewed tab is no longer active. Return to it and retry.");
@@ -138,19 +178,24 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   }
 
   async function perform(action: () => void | Promise<void>) {
-    if (busy) return;
-    setBusy(true); onBusyChange?.(true); setError(false); setNotice("Working on your reviewed task…");
+    if (operationLock.current) return;
+    operationLock.current=true;setBusy(true); onBusyChange?.(true); setError(false); setNotice("Working on your reviewed task…");
     try { await action(); }
     catch (e) { report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
-    finally { setBusy(false); onBusyChange?.(false); }
+    finally { operationLock.current=false;setBusy(false); onBusyChange?.(false); }
   }
 
-  function run(raw: string) {
-    if (busy) return;
+  function run(raw: string, queued?:QueuedVoice) {
+    if (operationLock.current) return;
     const request = raw.trim();
-    if(onProfileFill&&/^(?:fill my (?:profile|details)|fill (?:saved )?details|use my (?:profile|details)|autofill (?:this|the) form|fill(?: (?:this|the))?(?: (?:form|page))? (?:from|with)(?: my)? (?:saved )?(?:profile|details))$/i.test(request)){onProfileFill();return;}
+    const profileCommand=!!onProfileFill&&/^(?:fill my (?:profile|details)|fill (?:saved )?details|use my (?:profile|details)|autofill (?:this|the) form|fill(?: (?:this|the))?(?: (?:form|page))? (?:from|with)(?: my)? (?:saved )?(?:profile|details))$/i.test(request);
     setActiveRequest(request); log("You", request); setCommand(""); if(compact)setExpanded(false);
     void perform(async () => {
+      if(queued){
+        const now=await activeTabInfo();
+        if(now.tabId!==queued.tabId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed since the voice command. Waiting queue cleared; repeat the task on the correct page.");}
+      }
+      if(profileCommand){clearVoiceQueue();onProfileFill?.();return;}
       const plan = planTask(request);
       if (plan.kind === "control") {
         if (plan.name === "apply") return applyPending();
@@ -166,6 +211,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       if (plan.kind === "unknown") throw new Error(plan.reason);
       setNotice("Reading the active page…");
       const page = await scanPage();
+      if(queued){const now=await activeTabInfo();if(page.tabId!==queued.tabId||now.tabId!==queued.tabId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed before task execution. Waiting queue cleared.");}}
       if (plan.kind === "fill") {
         const result = resolveAssignments(page.snapshot, plan.assignments);
         if (result.error) throw new Error(result.error + (page.snapshot.fields.length ? " Available fields: " + page.snapshot.fields.map(f => f.label).join(", ").slice(0, 250) : " No eligible text fields."));
@@ -244,7 +290,12 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   const isDraft = pending?.kind === "generated" && (pending.mode === "draft_reply" || pending.mode === "draft_text");
   return (
     <section className={"hush-task-panel"+(compact?" hush-compact-tasks":"")} aria-label="Hush tasks">
-      {compact && compactBar?.(text=>{setCommand(text);setExpanded(true);},busy,expanded,()=>setExpanded(v=>!v))}
+      {compact && compactBar?.(text=>{setCommand(text);setExpanded(true);},busy,expanded,()=>setExpanded(v=>!v),enqueueVoice,clearVoiceQueue)}
+      {compact&&(voiceQueue.length>0||queueInfo)&&<section className="hush-activity-glass" aria-label="Voice task queue">
+        <div className="hush-activity-header"><strong>{voiceQueue.length} waiting {voiceQueue.length===1?"task":"tasks"}</strong>{voiceQueue.length>0&&<button aria-label="Clear waiting tasks" onClick={clearVoiceQueue}>×</button>}</div>
+        {queueInfo&&<p role="status">{queueInfo}</p>}
+        {voiceQueue.length>0&&<><small>{pending?"Waiting for current review":"Tasks run one at a time"}</small><ol className="hush-waiting-list">{voiceQueue.map(v=><li key={v.id}>{v.request}</li>)}</ol></>}
+      </section>}
       {!compact && <header>{friendly ? <><span className="hush-task-eyebrow">YOUR BROWSER WORKSPACE</span><h1>Let’s get things done.</h1><p>Start listening or type a task. You decide whether to hear a response.</p></> : <><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></>}</header>}
       {(!compact || expanded) && <form onSubmit={submit} className="hush-task-form hush-command-form">
         {!compact && friendly && commandAddon?.(setCommand, busy)}

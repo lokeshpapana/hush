@@ -5,15 +5,17 @@ export const ReplyVoiceContext=createContext({voiceURI:"",autoReply:false});
 export function SpeakControl({ text, disabled = false, autoEligible=false }: { text: string; disabled?: boolean; autoEligible?: boolean }) {
   const preferences=useContext(ReplyVoiceContext);
   const lastAuto=useRef<string|null>(null);
-  const speak=()=>{window.dispatchEvent(new Event("hush-read-aloud-start"));output.current?.read(text,navigator.language||"en-US",preferences.voiceURI||undefined);};
+  const readInProgress=useRef(false);
+  const finishRead=()=>{if(readInProgress.current){readInProgress.current=false;window.dispatchEvent(new Event("hush-read-aloud-end"));}};
+  const speak=()=>{readInProgress.current=true;window.dispatchEvent(new Event("hush-read-aloud-start"));output.current?.read(text,navigator.language||"en-US",preferences.voiceURI||undefined);};
   const [state, setState] = useState<SpeechState>("idle");
   const [notice, setNotice] = useState("Read aloud only on request, using a local browser voice.");
   const output = useRef<SpeechOutput | null>(null);
   useEffect(() => {
-    output.current = new SpeechOutput((next, detail) => { setState(next); setNotice(detail); });
+    output.current = new SpeechOutput((next, detail) => { setState(next); setNotice(detail); if(next==="idle")finishRead(); });
     const stopForDictation = () => output.current?.stop("Reading stopped for dictation.");
     window.addEventListener("hush-dictation-start", stopForDictation);
-    return () => { window.removeEventListener("hush-dictation-start", stopForDictation); output.current?.dispose(); output.current = null; };
+    return () => { window.removeEventListener("hush-dictation-start", stopForDictation); output.current?.dispose(); output.current = null;finishRead(); };
   }, []);
   useEffect(() => { if (disabled || state === "speaking") output.current?.stop("Reading stopped when the response changed."); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, disabled]);

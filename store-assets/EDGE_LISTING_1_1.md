@@ -5,9 +5,10 @@ fee or subscription.
 
 ## Store description
 Get everyday browser tasks done with Hush Lite. Type a task or start an
-on-device listening session when your browser supports local speech. Review
-a transcript, exact form edit, or a sequence of supported page steps before
-applying. Hush highlights its reviewed targets, verifies supported edits and
+on-device listening session when your browser supports local speech. Say “Hush” followed by a task in a hands-free session; local commands queue
+while Hush works. The translucent activity panel shows real mic status, live
+transcript, task progress, review and result. Review an exact form edit or
+a sequence of supported page steps before applying. Hush highlights its reviewed targets, verifies supported edits and
 can undo eligible text changes. Export visible tables as CSV and save text.
 No account, model or API key is needed for these deterministic browser tasks.
 
@@ -44,10 +45,11 @@ buttons or Send/Submit. Websites may independently react to reviewed edits.
    exact sequence; verify each step and no Submit or payment actions.
 3. Check protected fields and restricted pages are refused; stale targets
    and failed steps stop. Dismiss receipts.
-4. Start local listening only on a compatible browser/device with a local
-   language pack. Review the buffered transcript; no task executes on speech
-   alone. Stop and Cancel. Verify that entering Silent Chat stops listening
-   or playback and there are no microphone or audio controls in that mode.
+4. Start local listening on a compatible browser/device with an installed local
+   language pack. Say two distinct Hush-prefixed tasks while a review is pending;
+   check the live transcript, queue and verified serial processing. No voice approval
+   of pending actions. Stop clears waiting tasks. Verify Silent stops listening and
+   playback; local spoken response temporarily suspends then resumes the mic.
 5. Optional AI requires separate local companion setup. Without it, the UI
    reports an honest connection error. Synthetic mock provider test demonstrates
    exact scope, pairing and route approval; no live account is needed to

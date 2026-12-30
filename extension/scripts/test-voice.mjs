@@ -73,3 +73,18 @@ class DeferredMic extends FakeSession {start(){}}
 const mic=makeSession(()=>DeferredMic);await mic.start("en-IN");assert.equal(sessionStatus.at(-1).state,"checking");
 sessionInstances.at(-1).onaudiostart();assert.equal(sessionStatus.at(-1).state,"listening");mic.cancel();
 console.log("Mic confirmation and live interim transcript tested without task execution.");
+
+let handsfreeCommands=[], handsfreeTranscripts=[], handsfreeStatus=[];
+const handsfree=new ListeningSession((state,notice,preview)=>handsfreeStatus.push({state,notice,preview}),t=>handsfreeTranscripts.push(t),()=>FakeSession,20,10,5,t=>handsfreeCommands.push(t),12);
+await handsfree.start("en-IN",true);
+const firstMic=sessionInstances.at(-1);
+firstMic.say("Someone talking nearby");await new Promise(r=>setTimeout(r,20));assert.deepEqual(handsfreeCommands,[]);
+firstMic.onresult({resultIndex:0,results:[{isFinal:false,0:{transcript:"Hush fill"}}]});await new Promise(r=>setTimeout(r,20));assert.deepEqual(handsfreeCommands,[]);
+firstMic.say("Hush fill Feedback");firstMic.say("with Hello");await new Promise(r=>setTimeout(r,25));
+assert.deepEqual(handsfreeCommands,["fill Feedback with Hello"]);assert.equal(handsfreeStatus.at(-1).state,"listening");assert.deepEqual(handsfreeTranscripts,[]);
+firstMic.say("Hush fill Subject with Review");await new Promise(r=>setTimeout(r,25));
+assert.deepEqual(handsfreeCommands,["fill Feedback with Hello","fill Subject with Review"]);assert.equal(firstMic.aborted,undefined,"mic stays on during dispatched tasks");
+assert.equal(handsfree.suspendForSpeech(),true);assert(firstMic.aborted);assert.match(handsfreeStatus.at(-1).notice,/microphone paused/);
+handsfree.resumeAfterSpeech();await new Promise(r=>setTimeout(r,15));const secondMic=sessionInstances.at(-1);assert.notEqual(secondMic,firstMic);assert.equal(handsfreeStatus.at(-1).state,"listening");
+secondMic.say("Hush never dispatch after stop");handsfree.stop();await new Promise(r=>setTimeout(r,25));assert.equal(handsfreeCommands.length,2);assert.equal(handsfreeStatus.at(-1).state,"idle");assert.equal(secondMic.aborted,true);
+console.log("Hands-free: explicit wake phrase, final-only debounce, continuous multiple dispatches, no idle limit, pause/resume for playback and stop fences passed.");

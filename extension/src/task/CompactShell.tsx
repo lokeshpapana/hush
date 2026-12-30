@@ -25,6 +25,7 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
   const [activity,setActivity]=useState<VoiceActivity|null>(null);
   const [settings,setSettings]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [silentAfterTask,setSilentAfterTask]=useState(false);
   const [autoReply,setAutoReply]=useState(false);
   const [voiceURI,setVoiceURI]=useState("");
   const [listenMode,setListenMode]=useState<"session"|"once">("session");
@@ -51,8 +52,9 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
     }catch{setPackMessage("Browser could not install local speech pack. Type instead.");}
     finally{setPackBusy(false);}
   }
+  useEffect(()=>{if(silentAfterTask&&!busy){setSilentAfterTask(false);setActivity(null);setSettings(false);setMode("silent");}},[silentAfterTask,busy]);
   function choose(next:Mode){
-    if(busy)return;
+    if(busy){if(next==="silent"){window.dispatchEvent(new Event("hush-voice-stop"));window.dispatchEvent(new Event("hush-dictation-start"));setSilentAfterTask(true);}return;}
     setSettings(false);
     setActivity(null);
     setRequestedFill(false);
@@ -66,13 +68,13 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
         <span className="hush-mini-brand" title="Hush">h<span>.</span></span>
         {mode==="tasks"?<>{listen}{typeButton}</>:<button className="hush-mini-icon" disabled={busy} aria-label="Back to Tasks" title="Back to Tasks" onClick={()=>choose("tasks")}><Icon name="back"/></button>}
         {mode==="guide"&&<span className="hush-mini-mode">Guide</span>}{mode==="profile"&&<span className="hush-mini-mode">Profile</span>}
-        <button className={"hush-mini-silent"+(mode==="silent"?" is-silent":"")} disabled={busy} aria-pressed={mode==="silent"} onClick={()=>choose(mode==="silent"?"tasks":"silent")} title="Text only — no microphone or audio"><span className="hush-silent-dot" aria-hidden="true"/>{mode==="silent"?"Silent on":"Silent"}</button>
+        <button className={"hush-mini-silent"+(mode==="silent"?" is-silent":"")} aria-pressed={mode==="silent"||silentAfterTask} onClick={()=>choose(mode==="silent"?"tasks":"silent")} title="Text only — no microphone or audio"><span className="hush-silent-dot" aria-hidden="true"/>{mode==="silent"||silentAfterTask?"Silent on":"Silent"}</button>
         <button className="hush-mini-icon hush-mini-settings" aria-label="Settings" title="Settings" aria-expanded={settings} onClick={()=>setSettings(v=>!v)}><Icon name="gear"/></button>
       </nav>
       {mode==="tasks"&&activity&&<section className={"hush-activity-glass hush-voice-activity "+(activity.state==="listening"?"is-live":"")} aria-label="Listening activity">
-        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{activity.state==="listening"?"Listening now":activity.state==="checking"?"Connecting microphone":activity.state==="finishing"?"Finishing transcript":/ready/.test(activity.notice)?"Transcript ready":"Microphone off"}</strong>{activity.state==="idle"&&<button aria-label="Close listening status" onClick={()=>setActivity(null)}>×</button>}</div>
+        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{activity.state==="listening"?"Listening now":activity.state==="checking"?(activity.notice.startsWith("Speaking reply")?"Speaking reply":"Connecting microphone"):activity.state==="finishing"?"Finishing transcript":/ready/.test(activity.notice)?"Transcript ready":"Microphone off"}</strong>{activity.state==="idle"&&<button aria-label="Close listening status" onClick={()=>setActivity(null)}>×</button>}</div>
         <p role="status">{activity.notice}</p>
-        {activity.preview&&<div className="hush-live-transcript"><small>HEARD SO FAR · REVIEW BEFORE RUNNING</small><p>{activity.preview}</p></div>}
+        {activity.preview&&<div className="hush-live-transcript"><small>HEARD SO FAR</small><p>{activity.preview}</p></div>}
         {activity.state==="listening"&&!activity.preview&&<small>Waiting for speech…</small>}
         {activity.state==="idle"&&activity.notice.includes("language pack unavailable")&&localRecognizer()?.install&&<div><button disabled={packBusy} onClick={()=>void installPack()}>Install local speech pack (optional)</button><small> Browser downloads a local language model; no audio is uploaded.</small>{packMessage&&<p role="status">{packMessage}</p>}</div>}
 
@@ -88,17 +90,17 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
         </select>
         {!voices.length&&<small>No on-device voice reported by this browser.</small>}
         <label className="hush-settings-line" htmlFor="hush-listen-mode">Listening</label>
-        <select id="hush-listen-mode" value={listenMode} disabled={mode==="silent"||mode==="profile"||busy} onChange={e=>setListenMode(e.target.value==="once"?"once":"session")}><option value="session">Continuous session</option><option value="once">One task</option></select>
+        <select id="hush-listen-mode" value={listenMode} disabled={mode==="silent"||mode==="profile"||busy} onChange={e=>setListenMode(e.target.value==="once"?"once":"session")}><option value="session">Hands-free session</option><option value="once">One task</option></select>
         <div className="hush-settings-actions"><button disabled={busy} onClick={()=>choose("profile")}>My details</button><button disabled={busy} onClick={()=>choose("guide")}>Guide & queues</button><a href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy</a></div>
-        <small>Voice stays local. Silent mode never listens or speaks. Preferences are temporary to this panel.</small>
+        <small>Hands-free: say “Hush” before each task. Keeps listening while tasks run; briefly pauses for its own speech. Stop or Silent ends listening. Reviews remain required.</small>
       </section>}
     </>;
   }
-  return <ReplyVoiceContext.Provider value={{voiceURI,autoReply:mode!=="silent"&&mode!=="profile"&&autoReply}}>
+  return <ReplyVoiceContext.Provider value={{voiceURI,autoReply:!silentAfterTask&&mode!=="silent"&&mode!=="profile"&&autoReply}}>
     <div className="hush-task-shell hush-compact-shell">
       {mode==="tasks"?<TaskPanel friendly undoBridge={undoBridge} onBusyChange={setBusy} onProfileFill={()=>{setSettings(false);setActivity(null);setRequestedFill(true);setMode("profile");}}
-        compactBar={(setText,disabled,expanded,toggle)=>bar(
-          <VoiceControl compact preferredMode={listenMode} onActivity={setActivity} onTranscript={setText} disabled={disabled}/>,
+        compactBar={(setText,disabled,expanded,toggle,enqueue,clearQueue)=>bar(
+          <VoiceControl compact preferredMode={listenMode} onActivity={setActivity} onCommand={enqueue} onSessionEnd={clearQueue} onTranscript={setText} disabled={disabled}/>,
           <button className="hush-mini-icon" aria-expanded={expanded} aria-label={expanded?"Hide task input":"Type a task"} title={expanded?"Hide task input":"Type a task"} disabled={disabled} onClick={toggle}><Icon name="keyboard"/></button>
         )}
         responseAddon={(text,disabled)=><SpeakControl text={text} disabled={disabled} autoEligible/>}

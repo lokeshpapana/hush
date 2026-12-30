@@ -21,12 +21,19 @@ are provided. Speech is processed by the browser on the device, not uploaded
 by Hush; Hush does not record or retain an audio file. Browser microphone
 permission and an installed local language pack are required. If these are
 unavailable, Hush offers typing and never substitutes an online recognizer.
-Hush does not initiate a language-pack download. A continuously listening
-session re-arms only while its visible panel is active and explicitly started.
-It stops on close/hidden, mode changes, recognition errors, or after at most
-15 minutes or 5 minutes without final speech. The bounded transcript remains
-in memory for the user to edit and review. No spoken instruction executes
-before the user separately approves the corresponding task.
+A missing language pack may be installed only through the user's explicit
+Install local speech pack action. A hands-free session stays active while
+the visible panel is open and explicitly started; it stops on Stop, Silent,
+close/hidden, mode changes or recognition errors. The browser may pause and
+reconnect input, and it briefly disconnects during Hush's own spoken replies
+to prevent echo. The one-task dictation option is bounded. The live transcript
+is in memory; only final phrases beginning with “Hush” are queued, with a
+bounded waiting queue and serial processing. Accepted commands can start
+local task planning and requested deterministic reads/downloads. Website
+edits, guided actions, profile values and external provider sharing still
+require the applicable review; spoken commands cannot approve pending
+actions. The waiting queue is cleared when listening stops. No background
+microphone or automatic online fallback.
 
 Spoken replies use only browser-reported local voices and are off by default.
 You can read an individual response, or explicitly enable spoken new task

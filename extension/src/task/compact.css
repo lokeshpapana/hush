@@ -76,3 +76,5 @@ body:has(.hush-compact-shell){margin:0;background:transparent}
 .hush-compact-shell .hush-task-card{background:rgba(40,53,51,.72);border-color:#c2dfd02c;backdrop-filter:blur(16px)}
 @media(prefers-reduced-transparency:reduce){.hush-activity-glass,.hush-compact-shell .hush-task-card{background:#263330;backdrop-filter:none}}
 @media(forced-colors:active){.hush-activity-glass{background:Canvas;color:CanvasText;box-shadow:none;border:1px solid CanvasText}.hush-activity-signal{background:currentColor}.hush-activity-glass>p,.hush-activity-glass small{color:CanvasText}}
+
+.hush-waiting-list{padding-left:21px;margin:5px 0 0;max-height:90px;overflow:auto;font-size:11px}.hush-waiting-list li{margin:3px 0;overflow-wrap:anywhere}
