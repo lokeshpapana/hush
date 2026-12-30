@@ -1,10 +1,10 @@
-import {guardPanelTab,scopedSendMessage,scopedExecuteScript} from "../panel/target";
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import {queryAuthorizedActiveTab,scopedSendMessage,scopedExecuteScript} from "../panel/target";
+import { useEffect, useRef, useState, type MutableRefObject, type ComponentProps } from "react";
 import type { UndoRef } from "../task/TaskPanel";
 import { describeStep, parseSteps, type GuidePreview, type GuideResult } from "./steps";
 import type { Receipt } from "../task/types";
 import {runReviewedQueue, type QueuePlan} from "./queue";
-import { VoiceControl } from "../task/VoiceControl";
+import { VoiceControl, type VoiceActivity } from "../task/VoiceControl";
 import { SpeakControl } from "../task/SpeakControl";
 import { ModelQueue } from "./ModelQueue";
 import { inspectEngine, generateText, providerLabel, resolveProviderRoutes, type EngineDescriptor } from "../task/model";
@@ -15,8 +15,7 @@ type Active = Extract<GuidePreview, {ok:true}>;
 type Draft = {tabId: number; engine: EngineDescriptor; instruction: string; labels: string};
 
 async function currentTab(): Promise<number> {
-  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-  guardPanelTab(tab);
+  const tab=await queryAuthorizedActiveTab(api);
   if (typeof tab?.id !== "number") throw new Error("Open an ordinary webpage first.");
   return tab.id;
 }
@@ -47,7 +46,13 @@ function cancelTab(tabId?: number) {
   if (typeof tabId === "number") { try { void scopedSendMessage(api, tabId, {type:"HUSH_GUIDE_CANCEL"}).catch(() => {}); } catch { /* page activation ended */ } }
 }
 
-export function GuidePanel({onBusyChange, undoBridge}: {onBusyChange?: (busy:boolean)=>void; undoBridge?: MutableRefObject<UndoRef | null>} = {}) {
+// Retain both Guide voice inputs and explicitly clear their display state on unmount.
+function GuideVoice(props:ComponentProps<typeof VoiceControl>){
+  const activity=useRef(props.onActivity);activity.current=props.onActivity;
+  useEffect(()=>()=>activity.current?.(null),[]);
+  return <VoiceControl {...props}/>;
+}
+export function GuidePanel({onBusyChange, undoBridge, onVoiceActivity}: {onBusyChange?: (busy:boolean)=>void; undoBridge?: MutableRefObject<UndoRef | null>; onVoiceActivity?:(input:"goal"|"steps",activity:VoiceActivity|null)=>void} = {}) {
   const [text, setText] = useState("");
   const [goal,setGoal] = useState("");
   const [draft,setDraft] = useState<Draft|null>(null);
@@ -198,7 +203,7 @@ export function GuidePanel({onBusyChange, undoBridge}: {onBusyChange?: (busy:boo
       <div className="hush-task-form">
         <label htmlFor="hush-guide-goal">Describe your task</label>
         <textarea id="hush-guide-goal" value={goal} onChange={e=>setGoal(e.target.value)} rows={3} disabled={busy||queueBusy||!!draft} placeholder="Open Inventory and fill Feedback with Great work"/>
-        <VoiceControl onTranscript={setGoal} disabled={busy||queueBusy||!!draft} reviewLabel="Draft steps"/>
+        <GuideVoice onTranscript={setGoal} disabled={busy||queueBusy||!!draft} reviewLabel="Draft steps" onActivity={onVoiceActivity?value=>onVoiceActivity("goal",value):undefined}/>
         <button disabled={busy||queueBusy||!!draft||!goal.trim()} onClick={()=>void perform(draftSteps)}>Draft steps</button>
       </div>
     </details>}
@@ -218,7 +223,7 @@ export function GuidePanel({onBusyChange, undoBridge}: {onBusyChange?: (busy:boo
       <label htmlFor="hush-guide-steps">Your steps (one per line)</label>
       <textarea id="hush-guide-steps" value={text} onChange={e=>setText(e.target.value)} disabled={busy||queueBusy||!!plan||!!draft} rows={5}
         placeholder={"Point to Overview\nClick Details\nFill Feedback with Great work\nScroll down"}/>
-      <VoiceControl onTranscript={value=>setText(old=>old.trim()?old.trim()+"\n"+value:value)} disabled={busy||queueBusy||!!plan||!!draft} reviewLabel="Review steps" />
+      <GuideVoice onTranscript={value=>setText(old=>old.trim()?old.trim()+"\n"+value:value)} disabled={busy||queueBusy||!!plan||!!draft} reviewLabel="Review steps" onActivity={onVoiceActivity?value=>onVoiceActivity("steps",value):undefined}/>
       <div className="hush-task-chips">
         <button disabled={busy||queueBusy||!!plan||!!draft} onClick={()=>setText("Point to Overview\nClick Details\nFill Feedback with Great work\nScroll down")}>Example steps</button>
       </div>

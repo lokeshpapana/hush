@@ -1,0 +1,5 @@
+.hush-topbar-trusted{min-height:100vh;background:#17252a;color:#eaf4f1;font:12px/1.4 system-ui,sans-serif}
+.hush-trusted-caption{padding:5px 8px;color:#d8ebe5;font-size:11px;border-bottom:1px solid #ffffff22}
+.hush-topbar-trusted .hush-task-shell.hush-topbar-shell{max-width:100%;width:100%;max-height:none;overflow:visible}
+.hush-topbar-trusted .hush-mini-bar{min-height:34px}
+.hush-topbar-wait{padding:12px}.hush-topbar-wait p{margin:5px 0}

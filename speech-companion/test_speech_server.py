@@ -92,6 +92,44 @@ class Suite(unittest.TestCase):
    for i in range(3):chunk(voiced)
    for i in range(5):chunk(bytes(PACKET_MAX));time.sleep(.02)
   self.assertEqual(len(warnings),1);self.assertEqual(len(results),1);self.assertTrue(self.engine.active)
+ def test_overlong_audio_never_becomes_a_partial_command(self):
+  from speech_server import MAX_PCM
+  sid=self.req('/stt/start',b'')[1]['session'];seq=0;warnings=[];results=[]
+  voiced=struct.pack("<h",1400)*(PACKET_MAX//2)
+  def chunk(p):
+   nonlocal seq
+   code,d,_=self.req('/stt/chunk',p,{'X-Hush-Session':sid,'X-Hush-Sequence':str(seq),'Content-Type':'application/octet-stream'});seq+=1
+   self.assertEqual(code,200,d)
+   if d.get('warning'):warnings.append(d['warning'])
+   if d['final']:results.append(d['text'])
+  # Even if the continuation could sound like a new wake command, it is
+  # discarded until the excessive utterance actually ends.
+  for _ in range(MAX_PCM//PACKET_MAX+5):chunk(voiced)
+  self.assertTrue(self.engine.discarding)
+  for _ in range(2):chunk(voiced)
+  for _ in range(5):chunk(bytes(PACKET_MAX));time.sleep(.02)
+  self.assertEqual(self.calls,[]);self.assertEqual(results,[])
+  self.assertEqual(len(warnings),1);self.assertIn('exceeded',warnings[0])
+  self.assertFalse(self.engine.discarding)
+  # Normal short subsequent speech still works without permission reset.
+  for _ in range(3):chunk(voiced)
+  for _ in range(5):chunk(bytes(PACKET_MAX));time.sleep(.02)
+  self.assertEqual(len(results),1);self.assertEqual(len(self.calls),1)
+ def test_stop_clears_overlong_discard_state(self):
+  from speech_server import MAX_PCM
+  sid=self.engine.start();voiced=struct.pack("<h",1400)*(PACKET_MAX//2)
+  for n in range(MAX_PCM//PACKET_MAX+1):self.engine.chunk(sid,n,voiced)
+  self.assertTrue(self.engine.discarding);self.engine.stop()
+  self.assertFalse(self.engine.discarding);self.assertEqual(self.calls,[])
+ def test_nonempty_transcript_needs_valid_confidence(self):
+  from types import SimpleNamespace
+  from speech_server import check_segment_confidence
+  for probability in (float("nan"),float("inf"),None,1.01,-.1,.44):
+   with self.subTest(probability=probability):
+    with self.assertRaises(LowConfidence):
+     check_segment_confidence([SimpleNamespace(text="Hush fill Feedback with test",probability=probability)])
+  check_segment_confidence([SimpleNamespace(text="",probability=float("nan"))])
+  check_segment_confidence([SimpleNamespace(text="Hush fill Feedback with test",probability=.45)])
  def test_wrong_session(self):
   sid=self.req('/stt/start',b'')[1]['session']
   self.assertEqual(self.req('/stt/abort',b'',{'X-Hush-Session':'wrong'})[0],200)

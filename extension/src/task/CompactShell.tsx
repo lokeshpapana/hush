@@ -1,14 +1,18 @@
-import {useEffect,useRef,useState,type ReactNode} from "react";
+import type {OverlayStatus} from "../panel/topbarProtocol";
+import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import {TaskPanel,type UndoRef} from "./TaskPanel";
 import {VoiceControl,type VoiceActivity} from "./VoiceControl";
 import {localRecognizer,groqRecognizer,type VoiceRoute} from "./voice";
 import {localWhisperEdition} from "./localWhisper";
+import {friendlyReviewEdition} from "./managedConnection";
+import {GroqReviewControl} from "./GroqReviewControl";
 import {SpeakControl,ReplyVoiceContext} from "./SpeakControl";
 import {SilentChat} from "./SilentChat";
 import {GuidePanel} from "../guide/GuidePanel";
 import {ProfilePage} from "../profile/ProfilePage";
 import "./compact.css";
 
+declare const __HUSH_GROQ_REVIEW_PREVIEW__:boolean;
 type Mode="tasks"|"guide"|"silent"|"profile";
 type VoiceChoice={id:string;label:string};
 
@@ -18,12 +22,19 @@ function Icon({name}: {name:"gear"|"keyboard"|"back"}) {
   </svg>;
 }
 
-export function CompactShell({privacyUrl}: {privacyUrl:string}) {
+export function CompactShell({privacyUrl,minimalBar=false,onOverlayStatus}: {privacyUrl:string;minimalBar?:boolean;onOverlayStatus?:(status:OverlayStatus)=>void}) {
   const [mode,setMode]=useState<Mode>("tasks");
   const [requestedFill,setRequestedFill]=useState(false);
   const [packMessage,setPackMessage]=useState("");
   const [packBusy,setPackBusy]=useState(false);
   const [activity,setActivity]=useState<VoiceActivity|null>(null);
+  const [groqActivity,setGroqActivity]=useState<VoiceActivity|null>(null);
+  const [guideVoice,setGuideVoice]=useState<Record<"goal"|"steps",VoiceActivity|null>>({goal:null,steps:null});
+  const reportGuideVoice=useCallback((input:"goal"|"steps",value:VoiceActivity|null)=>setGuideVoice(old=>{
+    const previous=old[input];
+    if(previous?.state===value?.state&&previous?.notice===value?.notice&&previous?.preview===value?.preview)return old;
+    return {...old,[input]:value};
+  }),[]);
   const [settings,setSettings]=useState(false);
   const [busy,setBusy]=useState(false);
   const [silentAfterTask,setSilentAfterTask]=useState(false);
@@ -60,14 +71,31 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
   function choose(next:Mode){
     if(busy){if(next==="silent"){window.dispatchEvent(new Event("hush-voice-stop"));window.dispatchEvent(new Event("hush-dictation-start"));setSilentAfterTask(true);}return;}
     setSettings(false);
-    setActivity(null);
+    setActivity(null);setGuideVoice({goal:null,steps:null});worked.current=false;setReportedTask("idle");
     if(next==="silent"){setSpeechRoute(defaultSpeechRoute);if(defaultSpeechRoute!=="local")setListenMode("session");}
     setRequestedFill(false);
     setMode(next);
     // The task voice/speech components are unmounted when leaving Tasks.
     // Silent Chat never mounts a microphone or audio control.
   }
-  function bar(listen?:ReactNode, typeButton?:ReactNode){
+  const worked=useRef(false),statusSeen=useRef(false);
+  const [reportedTask,setReportedTask]=useState<"idle"|"working"|"review"|"ready"|"needs_attention">("idle");
+  // The generic status callback is consumed by the separately integrated TaskPanel update.
+  const reportTask=useCallback((value:"idle"|"working"|"review"|"ready"|"needs_attention")=>{statusSeen.current=true;setReportedTask(value);},[]);
+  const taskStatusProps={onTaskStatus:reportTask};
+  useEffect(()=>{
+    if(busy)worked.current=true;
+    const spoken=mode==="guide"?Object.values(guideVoice).find(v=>v?.state==="listening")||Object.values(guideVoice).find(v=>v?.state==="checking"||v?.state==="finishing"):groqActivity||activity;
+    const mic=mode==="silent"||mode==="profile"?"off":spoken?.state==="listening"?"listening":spoken?.state==="checking"&&!spoken.notice.startsWith("Speaking reply")?"connecting":spoken?.state==="finishing"?"finishing":"off";
+    onOverlayStatus?.({mic,task:busy?"working":mode!=="tasks"?"idle":statusSeen.current?reportedTask:worked.current?"check":"idle",silent:mode==="silent"||silentAfterTask});
+  },[activity?.state,activity?.notice,groqActivity?.state,groqActivity?.notice,guideVoice,busy,mode,silentAfterTask,reportedTask]);
+  useEffect(()=>{
+    if(!onOverlayStatus)return;
+    const silent=()=>choose("silent");const settings=()=>setSettings(true);
+    window.addEventListener("hush-topbar-silent",silent);window.addEventListener("hush-topbar-settings",settings);
+    return()=>{window.removeEventListener("hush-topbar-silent",silent);window.removeEventListener("hush-topbar-settings",settings);};
+  },[busy,mode,onOverlayStatus]);
+  function bar(listen?:ReactNode, typeButton?:ReactNode,groqReview?:ReactNode){
     return <>
       <nav className="hush-mini-bar" aria-label="Hush controls">
         <span className="hush-mini-brand" title="Hush">h<span>.</span></span>
@@ -77,7 +105,7 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
         <button className="hush-mini-icon hush-mini-settings" aria-label="Settings" title="Settings" aria-expanded={settings} onClick={()=>setSettings(v=>!v)}><Icon name="gear"/></button>
       </nav>
       {mode==="tasks"&&<div id="hush-groq-consent-slot"/>}
-      {mode==="tasks"&&activity&&<section className={"hush-activity-glass hush-voice-activity "+(activity.state==="listening"?"is-live":"")} aria-label="Listening activity">
+      {mode==="tasks"&&activity&&(!minimalBar||activity.state!=="listening"||!!activity.preview)&&<section className={"hush-activity-glass hush-voice-activity "+(activity.state==="listening"?"is-live":"")} aria-label="Listening activity">
         <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{activity.state==="listening"?"Listening now":activity.state==="checking"?(activity.notice.startsWith("Speaking reply")?"Speaking reply":"Connecting microphone"):activity.state==="finishing"?"Finishing transcript":/ready/.test(activity.notice)?"Transcript ready":"Microphone off"}</strong>{activity.state==="idle"&&<button aria-label="Close listening status" onClick={()=>setActivity(null)}>×</button>}</div>
         <p role="status">{activity.notice}</p>
         {activity.preview&&<div className="hush-live-transcript"><small>HEARD SO FAR</small><p>{activity.preview}</p></div>}
@@ -99,24 +127,26 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
         <select id="hush-listen-mode" value={listenMode} disabled={mode==="silent"||mode==="profile"||busy} onChange={e=>{const next=e.target.value==="once"?"once":"session";if(next==="once"&&speechRoute!=="local")return;setListenMode(next);}}><option value="session">Hands-free session</option><option value="once" disabled={speechRoute!=="local"}>One task (legacy native only)</option></select>
         {(groqAvailable||localWhisperEdition)&&<><label className="hush-settings-line" htmlFor="hush-speech-route">Speech recognition</label>
         <select id="hush-speech-route" value={speechRoute} disabled={mode!=="tasks"||busy||!!(activity&&activity.state!=="idle")} onChange={e=>{const route=e.target.value as VoiceRoute;setSpeechRoute(route);if(route!=="local")setListenMode("session");}}>
-          {localWhisperEdition&&<option value="local-whisper">Local model companion · recommended</option>}
+          {localWhisperEdition&&<option value="local-whisper">{friendlyReviewEdition?"Private voice":"Local model companion · recommended"}</option>}
           <option value="local">{localWhisperEdition?"Legacy browser-local recognition (explicit alternate)":"Private local recognition"}</option>
           {groqAvailable&&<option value="groq-whisper">Groq Whisper · external preview</option>}
-        </select><small>Model routes are hands-free only and require explicit setup/approval for each session. No automatic fallback to browser-native or another provider.</small></>}
+        </select><small>{friendlyReviewEdition?"Voice is connected automatically during private review setup. Your browser may ask once to allow the microphone.":"Model routes are hands-free only and require explicit setup/approval for each session. No automatic fallback to browser-native or another provider."}</small></>}
+        {groqReview}
         <div className="hush-settings-actions"><button disabled={busy} onClick={()=>choose("profile")}>My details</button><button disabled={busy} onClick={()=>choose("guide")}>Guide & queues</button><a href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy</a></div>
-        <small>Hands-free: say “Hush” before each task. Keeps listening while tasks run; briefly pauses for its own speech. Stop or Silent ends listening. Reviews remain required.</small>
+        <small>Say “Hush” before a request. Keeps listening while tasks run; briefly pauses for its own speech. Stop or Silent ends listening. Reviews remain required.</small>
       </section>}
     </>;
   }
   return <ReplyVoiceContext.Provider value={{voiceURI,autoReply:!silentAfterTask&&mode!=="silent"&&mode!=="profile"&&autoReply}}>
-    <div className="hush-task-shell hush-compact-shell">
-      {mode==="tasks"?<TaskPanel friendly undoBridge={undoBridge} onBusyChange={setBusy} onProfileFill={()=>{setSettings(false);setActivity(null);setRequestedFill(true);setMode("profile");}}
+    <div className={"hush-task-shell hush-compact-shell"+(minimalBar?" hush-topbar-shell":"")}>
+      {mode==="tasks"?<TaskPanel {...taskStatusProps} friendly undoBridge={undoBridge} onBusyChange={setBusy} onProfileFill={()=>{setSettings(false);setActivity(null);setRequestedFill(true);setMode("profile");}}
         compactBar={(setText,disabled,expanded,toggle,enqueue,clearQueue)=>bar(
-          <VoiceControl compact preferredMode={listenMode} preferredRoute={speechRoute} onActivity={setActivity} onCommand={enqueue} onSessionEnd={clearQueue} onTranscript={setText} disabled={disabled}/>,
-          <button className="hush-mini-icon" aria-expanded={expanded} aria-label={expanded?"Hide task input":"Type a task"} title={expanded?"Hide task input":"Type a task"} disabled={disabled} onClick={toggle}><Icon name="keyboard"/></button>
+          <VoiceControl compact preferredMode={listenMode} preferredRoute={speechRoute} onActivity={setActivity} onCommand={enqueue} onSessionEnd={clearQueue} onTranscript={setText} disabled={disabled||!!groqActivity}/>,
+          <button className="hush-mini-icon" aria-expanded={expanded} aria-label={expanded?"Hide message input":friendlyReviewEdition?"Chat or task":"Type a task"} title={expanded?"Hide message input":friendlyReviewEdition?"Chat or task":"Type a task"} disabled={disabled} onClick={toggle}><Icon name="keyboard"/></button>,
+          typeof __HUSH_GROQ_REVIEW_PREVIEW__!=="undefined"&&__HUSH_GROQ_REVIEW_PREVIEW__&&<GroqReviewControl disabled={disabled||!!(activity&&activity.state!=="idle")} onActivity={setGroqActivity} onStage={text=>{clearQueue();setText(text);setSettings(false);}}/>
         )}
         responseAddon={(text,disabled)=><SpeakControl text={text} disabled={disabled} autoEligible/>}
-      />:<>{bar()}{mode==="silent"?<SilentChat compact onBusyChange={setBusy}/>:mode==="profile"?<ProfilePage undoBridge={undoBridge} onBusyChange={setBusy} requestFill={requestedFill}/>:<GuidePanel onBusyChange={setBusy} undoBridge={undoBridge}/>}</>}
+      />:<>{bar()}{mode==="silent"?<SilentChat compact onBusyChange={setBusy}/>:mode==="profile"?<ProfilePage undoBridge={undoBridge} onBusyChange={setBusy} requestFill={requestedFill}/>:<GuidePanel onBusyChange={setBusy} undoBridge={undoBridge} onVoiceActivity={onOverlayStatus?reportGuideVoice:undefined}/>}</>}
     </div>
   </ReplyVoiceContext.Provider>;
 }

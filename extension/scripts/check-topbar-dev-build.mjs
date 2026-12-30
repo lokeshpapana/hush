@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import {readFileSync,existsSync} from "node:fs";
+import {join} from "node:path";
+const dir="dist-topbar-dev",manifest=JSON.parse(readFileSync(join(dir,"manifest.json"),"utf8"));
+assert.match(manifest.name,/DEV.*Experimental/);
+assert.deepEqual(manifest.permissions,["activeTab","scripting"]);
+assert.deepEqual(manifest.host_permissions,[]);
+assert.deepEqual(manifest.optional_host_permissions,["http://127.0.0.1/*"]);
+assert.equal(manifest.web_accessible_resources,undefined);assert.equal(manifest.side_panel,undefined);assert.equal(manifest.action.default_popup,undefined);
+assert.match(manifest.content_security_policy.extension_pages,/frame-ancestors 'none'/);
+for(const f of [manifest.background.service_worker,"src/topbar.control/index.html","src/topbar.control/main.js","src/topbar.control/main.css","src/content-script.js","src/mic-permission/index.html","src/mic-permission/main.js",...Object.values(manifest.icons)])assert(existsSync(join(dir,f)),f);
+assert(!existsSync(join(dir,"src/popup.store-next/index.html")));
+assert(readFileSync(join(dir,"src/topbar.control/main.js"),"utf8").includes("127.0.0.1:8879"));
+assert(manifest.content_security_policy.extension_pages.includes("http://127.0.0.1:8879"));
+console.log("PASS independent experimental topbar dev manifest/assets, no new mandatory hosts, trusted frame boundary.");

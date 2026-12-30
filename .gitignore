@@ -53,3 +53,7 @@ extension/dist-edge-store-lite/
 
 # Generated 1.1 Edge Add-ons candidate
 extension/dist-edge-store-next/
+
+# Private local Hush provisioning, never publish or commit
+managed-connection.json
+extension/dist-topbar-friendly/

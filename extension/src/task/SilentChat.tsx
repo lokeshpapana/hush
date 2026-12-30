@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { prepareChat, sendChat, type ChatTurn } from "./chat";
 import { providerLabel, resolveProviderRoutes } from "./model";
+import {friendlyReviewEdition,managedPair} from "./managedConnection";
+import {friendlyLocalReply} from "./friendlyChat";
 
 export function SilentChat({onBusyChange, compact=false}: {onBusyChange?: (busy:boolean)=>void; compact?:boolean} = {}) {
   const [input,setInput]=useState("");
@@ -23,6 +25,8 @@ export function SilentChat({onBusyChange, compact=false}: {onBusyChange?: (busy:
   async function submit(event:FormEvent) {
     event.preventDefault();
     if(inFlight.current || pending || !input.trim())return;
+    const local=friendlyReviewEdition?friendlyLocalReply(input):null;
+    if(local){setHistory(old=>[...old.slice(-10),{who:"You",text:input.trim()},{who:"Hush",text:local}]);setInput("");setNotice("Text only.");return;}
     inFlight.current=true;setBusy(true);onBusyChange?.(true);
     try {
       const turn=await prepareChat(input);
@@ -35,9 +39,9 @@ export function SilentChat({onBusyChange, compact=false}: {onBusyChange?: (busy:
     finally{inFlight.current=false;if(alive.current){setBusy(false);onBusyChange?.(false);}}
   }
   async function approve() {
-    if(inFlight.current || !pending || !code.trim())return;
+    if(inFlight.current || !pending || (!friendlyReviewEdition&&!code.trim()))return;
     const turn=pending;setPending(null);inFlight.current=true;setBusy(true);onBusyChange?.(true);
-    try{await run(turn,code);}catch(e){error(e);}
+    try{const token=friendlyReviewEdition?await managedPair("action"):code;if(alive.current)await run(turn,token);}catch(e){error(e);}
     finally{inFlight.current=false;if(alive.current){setBusy(false);onBusyChange?.(false);}}
   }
   return <section className="hush-task-panel" aria-label="Silent chat">
@@ -52,9 +56,9 @@ export function SilentChat({onBusyChange, compact=false}: {onBusyChange?: (busy:
       <h2>Approve this message?</h2><p>{providerLabel(pending.engine.provider)} · {pending.engine.model} · {pending.engine.local?"loopback provider":"external provider; text leaves this device"}. Quotas or charges may apply. No page context or earlier chat turns are sent.</p>
       {pending.engine.routes && <><p>Review every exact destination; approved fallbacks may receive this same message only for temporary failures. Use free-only configured accounts.</p><ol>{resolveProviderRoutes(pending.engine.routes,pending.text).map(r=><li key={r.provider}>{providerLabel(r.provider)} · {r.model}</li>)}</ol></>}
       <pre className="hush-task-output">{pending.text}</pre>
-      <label htmlFor="hush-chat-pairing">Temporary local pairing code</label>
-      <input id="hush-chat-pairing" type="password" className="hush-task-pairing" autoComplete="off" maxLength={128} value={code} onChange={e=>setCode(e.target.value)}/>
-      <button type="button" className="hush-task-primary" disabled={!code.trim()||busy} onClick={()=>void approve()}>Approve message only</button>
+      {!friendlyReviewEdition&&<><label htmlFor="hush-chat-pairing">Temporary local pairing code</label>
+      <input id="hush-chat-pairing" type="password" className="hush-task-pairing" autoComplete="off" maxLength={128} value={code} onChange={e=>setCode(e.target.value)}/></>}
+      <button type="button" className="hush-task-primary" disabled={(!friendlyReviewEdition&&!code.trim())||busy} onClick={()=>void approve()}>{friendlyReviewEdition?"Send message":"Approve message only"}</button>
       <button type="button" onClick={()=>{setPending(null);setNotice("Cancelled. No chat text was sent to the provider.");}}>Cancel</button>
     </div>}
     <p role="status" className="hush-task-notice">{notice}</p>

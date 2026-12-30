@@ -5,6 +5,7 @@ import { build as buildScript } from "esbuild";
 import manifest from "./manifest.json";
 
 export default defineConfig({
+  define: { __HUSH_FRIENDLY_REVIEW__: "false", __HUSH_GROQ_REVIEW_PREVIEW__: "false" },
   plugins: [
     react(),
     crx({ manifest }),

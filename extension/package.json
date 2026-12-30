@@ -11,7 +11,17 @@
     "benchmark:planner": "node scripts/benchmark-normal-task-planner.mjs",
     "build:firefox": "npm run build:lite && npm run build && node scripts/package-firefox.mjs",
     "build:edge-store-lite": "tsc && vite build --config vite.config.store.ts",
-    "build:edge-store-next": "tsc && vite build --config vite.config.store-next.ts"
+    "build:edge-store-next": "tsc && vite build --config vite.config.store-next.ts",
+    "build:topbar-review": "tsc && vite build --config vite.config.topbar-review.ts",
+    "test:topbar": "node scripts/test-topbar.mjs",
+    "test:topbar-build": "node scripts/check-topbar-build.mjs",
+    "test:tier-routing": "node scripts/test-tier12-routing.mjs && node scripts/test-research-client.mjs && node scripts/test-native-client.mjs && node scripts/test-grounded-answer.mjs",
+    "test:research-contract": "node scripts/test-research-contract.mjs",
+    "build:topbar-dev": "tsc && vite build --config vite.config.topbar-dev.ts",
+    "test:topbar-dev": "node scripts/test-topbar-dev.mjs",
+    "test:topbar-dev-build": "node scripts/check-topbar-dev-build.mjs",
+    "build:topbar-friendly": "tsc && vite build --config vite.config.topbar-friendly.ts",
+    "test:topbar-friendly": "node scripts/test-friendly-review.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
