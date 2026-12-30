@@ -144,7 +144,10 @@ def make_server(engine,load,origin,pair,port=8878):
                 data=self.rfile.read(count)
                 if len(data)!=count:raise SpeechError("Incomplete speech packet")
                 with lock:
-                    if path=="/stt/start":
+                    if path=="/stt/status":
+                        if data:raise SpeechError("Unexpected status data")
+                        result={"ready":True,"engine":"Whisper base offline","sampleRate":RATE,"remote":False}
+                    elif path=="/stt/start":
                         if data:raise SpeechError("Unexpected start data")
                         if engine.active and engine.now()-engine.last<20:raise SpeechError("Another speech session is active. Stop it first.")
                         load()

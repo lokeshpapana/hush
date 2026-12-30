@@ -25,6 +25,9 @@ class Suite(unittest.TestCase):
   code,data,headers=self.req('/stt/status')
   self.assertEqual(code,200);self.assertFalse(data["remote"]);self.assertNotIn('token',data)
   self.assertEqual(headers['Access-Control-Allow-Origin'],O)
+  post_code,post_data,_=self.req('/stt/status',b'')
+  self.assertEqual(post_code,200);self.assertEqual(post_data,data)
+  self.assertEqual(self.req('/stt/status',b'',{'Origin':''})[0],403)
   self.assertEqual(self.req('/stt/chunk',h={'Access-Control-Request-Method':'POST'},method="OPTIONS")[0],204)
  def test_repeated_and_abort(self):
   sid=self.req('/stt/start',b'')[1]['session']
