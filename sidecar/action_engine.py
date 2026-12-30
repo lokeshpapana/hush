@@ -197,7 +197,7 @@ async def serve_model(engine: LocalEngine | SharedEngine | Router | ResearchOnly
                     try:
                         done, _ = await asyncio.wait({work, gone}, return_when=asyncio.FIRST_COMPLETED)
                         if work in done and gone not in done:
-                            await ws.send(json.dumps(work.result()))
+                            await ws.send(json.dumps(work.result(),ensure_ascii=False))
                     finally:
                         for task in (work,gone):
                             if not task.done(): task.cancel()
@@ -277,7 +277,12 @@ def main():
     parser.add_argument("--research-only", action="store_true", help="Serve paired no-key public evidence search without a model.")
     parser.add_argument("--enable-native-apps", action="store_true", help="Optional Windows-only launch of Calculator or Notepad, exact user approval and pairing required.")
     parser.add_argument("--dev-provider-group", help="Development only: ordered distinct nvidia,groq,cloudflare list. Requires exact free-account/model attestation per provider.")
+    parser.add_argument("--managed-pair",action="store_true",help="Private review provisioning: exact token from process environment, not printed.")
+    parser.add_argument("--managed-minutes",type=int,default=45,help="Managed connection lifetime (1–120 minutes).")
     args = parser.parse_args()
+    if args.managed_pair and (not 1<=args.managed_minutes<=120 or not any((args.shared_provider,args.dev_provider_group,args.research_only))):parser.error("Managed setup requires paired engine and bounded lifetime.")
+    managed=os.environ.pop("HUSH_MANAGED_PAIR","") if args.managed_pair else None
+    if args.managed_pair and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",managed):parser.error("Managed connection is invalid.")
     if sum(bool(v) for v in (args.dev_provider_group,args.shared_provider,args.research_only))>1:
         parser.error("Choose only one provider, development group or research-only mode.")
     if args.enable_native_apps and (os.name != "nt" or not any((args.research_only,args.shared_provider,args.dev_provider_group))):
@@ -290,9 +295,11 @@ def main():
         try: extension_origin(args.extension_id)
         except SharedProviderError as exc: raise SystemExit(str(exc)) from None
         engine=ResearchOnlyEngine()
-        pairing_code=secrets.token_urlsafe(18)
-        print("Enter temporary pairing code in Hush. Expires when engine stops:",flush=True)
-        print(pairing_code,flush=True)
+        pairing_code=managed or secrets.token_urlsafe(18)
+        if args.managed_pair:print("Managed connection ready. No code needed.",flush=True)
+        else:
+            print("Enter temporary pairing code in Hush. Expires when engine stops:",flush=True)
+            print(pairing_code,flush=True)
     elif args.shared_provider or args.dev_provider_group:
         try:
             if args.dev_provider_group:
@@ -311,9 +318,11 @@ def main():
             extension_origin(args.extension_id)
         except SharedProviderError as exc:
             raise SystemExit(str(exc)) from None
-        pairing_code = secrets.token_urlsafe(18)
-        print("Enter this temporary pairing code only in your Hush Tasks popup. It expires when this engine stops:", flush=True)
-        print(pairing_code, flush=True)  # local operator console only; never part of provider request or descriptor
+        pairing_code = managed or secrets.token_urlsafe(18)
+        if args.managed_pair:print("Managed connection ready. No code needed.",flush=True)
+        else:
+            print("Enter this temporary pairing code only in your Hush Tasks popup. It expires when this engine stops:", flush=True)
+            print(pairing_code, flush=True)
     else:
         engine = LocalEngine(args.model)
         print(f"Loading cached model {engine.model_id} (no network, CPU)...", flush=True)
@@ -327,7 +336,10 @@ def main():
             print(f"{method}: {result}", flush=True)
             return
     try:
-        asyncio.run(serve_model(engine, args.port, extension_id=args.extension_id, pairing_code=pairing_code, native_launcher=native_launcher))
+        coro=serve_model(engine, args.port, extension_id=args.extension_id, pairing_code=pairing_code, native_launcher=native_launcher)
+        asyncio.run(asyncio.wait_for(coro,args.managed_minutes*60) if args.managed_pair else coro)
+    except TimeoutError:
+        print("Managed Hush connection expired.",flush=True)
     except KeyboardInterrupt:
         print("Hush Action Engine stopped.", flush=True)
 

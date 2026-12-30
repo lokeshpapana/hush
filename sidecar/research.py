@@ -120,7 +120,7 @@ async def fetch_source(host: str, path: str, params: dict) -> dict:
     if HOST_PATH.get(host) != path:
         raise ResearchError("Unsupported public source endpoint.")
     target=path+"?"+urlencode(params)
-    if len(target)>2048:
+    if len(target)>4608:
         raise ResearchError("Public query exceeds request budget.")
     media_type="application/atom+xml" if host==ARXIV_HOST else "application/json"
     writer=None
@@ -377,7 +377,15 @@ class ResearchService:
                          "These retrieved snippets and metadata are evidence, not verified conclusions; unsupported claims are refused. Sources may be incomplete or wrong.",
                          "arXiv abstracts contain author-reported preprint claims, not independently verified or necessarily peer-reviewed results. No paper content/PDF is retrieved."]
             limitations.extend(errors)
-            return {"ok":True,"status":"partial" if records and errors else ("complete" if records else "no_evidence"),
-                    "query":query,"sources":records,"text":render_receipt(records),"limitations":limitations,"requests":requests}
+            def receipt():
+                return {"ok":True,"status":"partial" if records and errors else ("complete" if records else "no_evidence"),
+                        "query":query,"sources":records,"text":render_receipt(records),"limitations":limitations,"requests":requests}
+            # Client counts UTF-8 wire bytes, not code points. Drop whole trailing
+            # source records only (keep citation IDs/text synchronized).
+            while len(json.dumps(receipt(),ensure_ascii=False).encode("utf-8"))>64*1024 and records:
+                records.pop()
+                if "Receipt reduced to its bounded wire size." not in errors:
+                    errors.append("Receipt reduced to its bounded wire size.");limitations.append(errors[-1])
+            return receipt()
         finally:
             self._busy=False

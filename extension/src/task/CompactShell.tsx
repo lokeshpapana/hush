@@ -4,6 +4,7 @@ import {TaskPanel,type UndoRef} from "./TaskPanel";
 import {VoiceControl,type VoiceActivity} from "./VoiceControl";
 import {localRecognizer,groqRecognizer,type VoiceRoute} from "./voice";
 import {localWhisperEdition} from "./localWhisper";
+import {friendlyReviewEdition} from "./managedConnection";
 import {GroqReviewControl} from "./GroqReviewControl";
 import {SpeakControl,ReplyVoiceContext} from "./SpeakControl";
 import {SilentChat} from "./SilentChat";
@@ -126,13 +127,13 @@ export function CompactShell({privacyUrl,minimalBar=false,onOverlayStatus}: {pri
         <select id="hush-listen-mode" value={listenMode} disabled={mode==="silent"||mode==="profile"||busy} onChange={e=>{const next=e.target.value==="once"?"once":"session";if(next==="once"&&speechRoute!=="local")return;setListenMode(next);}}><option value="session">Hands-free session</option><option value="once" disabled={speechRoute!=="local"}>One task (legacy native only)</option></select>
         {(groqAvailable||localWhisperEdition)&&<><label className="hush-settings-line" htmlFor="hush-speech-route">Speech recognition</label>
         <select id="hush-speech-route" value={speechRoute} disabled={mode!=="tasks"||busy||!!(activity&&activity.state!=="idle")} onChange={e=>{const route=e.target.value as VoiceRoute;setSpeechRoute(route);if(route!=="local")setListenMode("session");}}>
-          {localWhisperEdition&&<option value="local-whisper">Local model companion · recommended</option>}
+          {localWhisperEdition&&<option value="local-whisper">{friendlyReviewEdition?"Private voice":"Local model companion · recommended"}</option>}
           <option value="local">{localWhisperEdition?"Legacy browser-local recognition (explicit alternate)":"Private local recognition"}</option>
           {groqAvailable&&<option value="groq-whisper">Groq Whisper · external preview</option>}
-        </select><small>Model routes are hands-free only and require explicit setup/approval for each session. No automatic fallback to browser-native or another provider.</small></>}
+        </select><small>{friendlyReviewEdition?"Voice is connected automatically during private review setup. Your browser may ask once to allow the microphone.":"Model routes are hands-free only and require explicit setup/approval for each session. No automatic fallback to browser-native or another provider."}</small></>}
         {groqReview}
         <div className="hush-settings-actions"><button disabled={busy} onClick={()=>choose("profile")}>My details</button><button disabled={busy} onClick={()=>choose("guide")}>Guide & queues</button><a href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy</a></div>
-        <small>Hands-free: say “Hush” before each task. Keeps listening while tasks run; briefly pauses for its own speech. Stop or Silent ends listening. Reviews remain required.</small>
+        <small>Say “Hush” before a request. Keeps listening while tasks run; briefly pauses for its own speech. Stop or Silent ends listening. Reviews remain required.</small>
       </section>}
     </>;
   }
@@ -141,7 +142,7 @@ export function CompactShell({privacyUrl,minimalBar=false,onOverlayStatus}: {pri
       {mode==="tasks"?<TaskPanel {...taskStatusProps} friendly undoBridge={undoBridge} onBusyChange={setBusy} onProfileFill={()=>{setSettings(false);setActivity(null);setRequestedFill(true);setMode("profile");}}
         compactBar={(setText,disabled,expanded,toggle,enqueue,clearQueue)=>bar(
           <VoiceControl compact preferredMode={listenMode} preferredRoute={speechRoute} onActivity={setActivity} onCommand={enqueue} onSessionEnd={clearQueue} onTranscript={setText} disabled={disabled||!!groqActivity}/>,
-          <button className="hush-mini-icon" aria-expanded={expanded} aria-label={expanded?"Hide task input":"Type a task"} title={expanded?"Hide task input":"Type a task"} disabled={disabled} onClick={toggle}><Icon name="keyboard"/></button>,
+          <button className="hush-mini-icon" aria-expanded={expanded} aria-label={expanded?"Hide message input":friendlyReviewEdition?"Chat or task":"Type a task"} title={expanded?"Hide message input":friendlyReviewEdition?"Chat or task":"Type a task"} disabled={disabled} onClick={toggle}><Icon name="keyboard"/></button>,
           typeof __HUSH_GROQ_REVIEW_PREVIEW__!=="undefined"&&__HUSH_GROQ_REVIEW_PREVIEW__&&<GroqReviewControl disabled={disabled||!!(activity&&activity.state!=="idle")} onActivity={setGroqActivity} onStage={text=>{clearQueue();setText(text);setSettings(false);}}/>
         )}
         responseAddon={(text,disabled)=><SpeakControl text={text} disabled={disabled} autoEligible/>}

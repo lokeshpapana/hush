@@ -19,6 +19,6 @@ export default defineConfig({
       await buildScript({entryPoints:["src/mic-permission/main.ts"], bundle:true, outfile:"dist-edge-store-next/src/mic-permission/main.js",format:"esm",target:"chrome114"});
     },
   }],
-  define: { __HUSH_GROQ_REVIEW_PREVIEW__: "false", __HUSH_DEV_PROVIDER_GROUP__: "true", __HUSH_LOCAL_WHISPER_COMPANION__: "true" },
+  define: { __HUSH_FRIENDLY_REVIEW__: "false", __HUSH_GROQ_REVIEW_PREVIEW__: "false", __HUSH_DEV_PROVIDER_GROUP__: "true", __HUSH_LOCAL_WHISPER_COMPANION__: "true" },
   build: { outDir: "dist-edge-store-next", minify: "esbuild", cssCodeSplit: false },
 });

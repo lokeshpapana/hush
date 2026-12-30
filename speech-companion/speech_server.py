@@ -1,6 +1,6 @@
 """Optional Hush local speech companion. No network calls or microphone access."""
 from __future__ import annotations
-import argparse, collections, concurrent.futures, hmac, json, math, re, secrets, threading, time
+import argparse, collections, concurrent.futures, hmac, json, math, os, re, secrets, threading, time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -207,15 +207,20 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument("--extension-origin",required=True)
     ap.add_argument("--model",required=True,type=Path);ap.add_argument("--vad-model",type=Path);ap.add_argument("--min-free-mib",type=int,default=500)
     ap.add_argument("--minutes",type=int,default=60)
+    ap.add_argument("--managed-pair",action="store_true",help="Private review setup passes ephemeral token in environment; never print the token.")
     args=ap.parse_args()
     if args.min_free_mib<300 or not 1<=args.minutes<=120:ap.error("RAM floor ≥300 MiB; lifetime 1–120 minutes.")
     if not args.model.is_file():ap.error("Specify a local GGML Whisper Base model file.")
     vad_path=args.vad_model or args.model.parent/"ggml-silero-v6.2.0.bin"
     if not vad_path.is_file():ap.error("Local Silero VAD model required for background noise rejection; supply --vad-model or place it beside Whisper Base.")
     if free_mib()<args.min_free_mib:ap.error("Insufficient free RAM. Close unrelated apps yourself or try later.")
-    model=LocalModel(args.model,args.min_free_mib,vad_path);engine=Engine(model);pair=secrets.token_urlsafe(18)
+    pair=os.environ.pop("HUSH_MANAGED_PAIR","") if args.managed_pair else secrets.token_urlsafe(18)
+    if args.managed_pair and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",pair):ap.error("Managed connection is invalid.")
+    model=LocalModel(args.model,args.min_free_mib,vad_path);engine=Engine(model)
     server,lock=make_server(engine,model.load,args.extension_origin,pair)
-    print("Hush local speech companion (no internet).\nPinned extension: "+args.extension_origin+"\nPairing code (enter in extension settings, not in chat): "+pair,flush=True)
+    print("Hush local speech companion (no internet).\nPinned extension: "+args.extension_origin,flush=True)
+    if args.managed_pair:print("Managed voice connection ready. No code needed.",flush=True)
+    else:print("Pairing code (enter in extension settings, not in chat): "+pair,flush=True)
     deadline=time.monotonic()+args.minutes*60
     try:
         while time.monotonic()<deadline:

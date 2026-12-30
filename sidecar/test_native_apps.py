@@ -37,7 +37,10 @@ class TestNativeApps(unittest.TestCase):
             try:(root/"calc.exe").symlink_to(external)
             except OSError:self.skipTest("symlink creation unavailable")
             with self.assertRaises(NativeAppError):tool.open("calculator")
-            (root/"calc.exe").unlink();(root/"calc.exe").touch()
+    def test_bad_process_independent_of_symlink(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/"calc.exe").touch()
+            tool=NativeLauncher(system_directory=lambda:root,start=lambda *a,**kw:None)
             with self.assertRaises(NativeAppError):tool.open("calculator")
 
 if __name__ == "__main__":unittest.main()

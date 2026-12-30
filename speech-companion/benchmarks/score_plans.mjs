@@ -1,5 +1,9 @@
 import {readFileSync} from "node:fs";
-import {planTask} from "../../extension/src/task/planner.ts";
+import {build} from "../../extension/node_modules/esbuild/lib/main.js";
+import {fileURLToPath} from "node:url";
+const ext=fileURLToPath(new URL("../../extension/",import.meta.url));
+const bundled=await build({stdin:{contents:"export { planTask } from './src/task/planner';",resolveDir:ext,loader:"ts"},bundle:true,write:false,platform:"node",format:"esm"});
+const {planTask}=await import("data:text/javascript;base64,"+Buffer.from(bundled.outputFiles[0].text).toString("base64"));
 const norm=x=>x.toLowerCase().replace(/[^a-z0-9 ]/g,"").trim().replace(/\s+/g," ");
 const stripWake=spoken=>/^(?:hey[\s,]+)?hush[\s.,:;!?—–-]+(\p{L}.*)$/isu.exec(spoken.trim())?.[1]?.trim()
   .replace(/^(fill|set|extract|export|save|download|summari[sz]e|explain|draft|compose|write|prepare|answer)[,.:]\s*(?=[\p{L}\p{N}"'])/iu,"$1 ");

@@ -21,7 +21,7 @@ function selected(value:unknown):value is ResearchSource[]{
   return Array.isArray(value)&&value.length>=1&&value.length<=3&&new Set(value).size===value.length&&value.every(s=>RESEARCH_SOURCES.includes(s));
 }
 export function validateResearchApproval(a:ResearchApproval):void {
-  if(!a||a.confirmed!==true||a.publicOnly!==true||!plain(a.query,300)||a.query!==a.query.trim()||!selected(a.sources))throw Error("Review the exact public search query and at least one source.");
+  if(!a||a.confirmed!==true||a.publicOnly!==true||!plain(a.query,300)||a.query!==a.query.trim()||/[\u0000-\u001f\u007f-\u009f]/.test(a.query)||!selected(a.sources))throw Error("Review the exact public search query and at least one source.");
   if(!/^[A-Za-z0-9_-]{16,128}$/.test(a.pairingCode))throw Error("Enter the current local companion pairing code.");
   if(/(?:https?:\/\/|\bwww\.|\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b|(?:\d[ -]?){13,})/i.test(a.query)||/\b(?:passwords?|passcodes?|otp|captcha|verification code|api[-_ ]?key|access token|private key|credit card|bank account|cvv)\b|\bnvapi-|\bgsk_/i.test(a.query))throw Error("Potentially sensitive query. No public request sent.");
 }

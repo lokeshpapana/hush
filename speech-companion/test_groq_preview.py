@@ -98,7 +98,7 @@ class HTTPPreviewTests(unittest.TestCase):
   for p in [PCM]*3+[ZERO]*2:self.assertEqual(self.chunk(sid,p)[0],200)
   self.assertTrue(self.transport.entered.wait(1))
   for p in [PCM]*3+[ZERO]*2:self.assertEqual(self.chunk(sid,p)[0],200)
-  self.assertEqual(len(self.engine.waiting),1);self.transport.released.set()
+  self.assertEqual(len(self.engine.waiting),0);self.transport.released.set()
   for _ in range(30):
    time.sleep(.01);code,d=self.chunk(sid)
    self.assertEqual(code,200,d)
@@ -125,6 +125,17 @@ class HTTPPreviewTests(unittest.TestCase):
   stamp=[0.];self.engine.now=lambda:stamp[0]
   sid=self.start();stamp[0]=19;self.assertEqual(self.chunk(sid,ZERO)[0],200)
   stamp[0]=21;self.assertEqual(self.chunk(sid,ZERO)[0],409);self.assertFalse(self.engine.active);self.assertEqual(self.transport.calls,[])
+ def test_extra_speech_cannot_erase_first_pending_review(self):
+  sid=self.start();self.transport.block=True;self.transport.released.clear()
+  for p in [PCM]*3+[ZERO]*2:self.assertEqual(self.chunk(sid,p)[0],200)
+  self.assertTrue(self.transport.entered.wait(1))
+  for p in ([PCM]*3+[ZERO]*2)*4+[PCM]*40:self.assertEqual(self.chunk(sid,p)[0],200)
+  self.assertEqual(len(self.engine.waiting),0);self.transport.released.set()
+  for _ in range(30):
+   time.sleep(.01);code,d=self.chunk(sid);self.assertEqual(code,200)
+   if d["reviewFinal"]:break
+  else:self.fail("first transcript lost")
+  self.assertTrue(d["stopped"]);self.assertNotIn("warning",d);self.assertEqual(len(self.transport.calls),1)
  def test_overlong_utterance_never_uploaded(self):
   sid=self.start()
   for _ in range(MAX_PCM//PACKET_MAX+3):self.assertEqual(self.chunk(sid,PCM)[0],200)

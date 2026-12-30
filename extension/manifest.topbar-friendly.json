@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Hush Lite \u2014 Friendly Review",
+  "version": "1.1.0",
+  "description": "Private, isolated Hush review with a simple conversation and automatically provisioned local connections. Not a store release.",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [],
+  "background": {
+    "service_worker": "src/background.topbar-review.ts",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Hush Lite",
+    "default_icon": {
+      "16": "icons/store-16.png",
+      "48": "icons/store-48.png",
+      "128": "icons/store-128.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+H",
+        "mac": "Command+Shift+H"
+      }
+    }
+  },
+  "icons": {
+    "16": "icons/store-16.png",
+    "48": "icons/store-48.png",
+    "128": "icons/store-128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' ws://127.0.0.1:9138 http://127.0.0.1:8878; frame-ancestors 'none'"
+  },
+  "optional_host_permissions": [
+    "http://127.0.0.1/*"
+  ]
+}

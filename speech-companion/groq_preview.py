@@ -7,7 +7,7 @@ Only reviewText is returned; there is no command-dispatch result.
 from __future__ import annotations
 import hashlib, hmac, http.client, io, json, math, re, secrets, socket, ssl, threading, time, wave
 from pathlib import Path
-from speech_server import Engine, MAX_PCM, NON_SPEECH_RE, RATE, SpeechError, make_server
+from speech_server import Engine, MAX_PCM, PACKET_MAX, NON_SPEECH_RE, RATE, SpeechError, make_server
 
 HOST="api.groq.com"
 PATH="/openai/v1/audio/transcriptions"
@@ -214,7 +214,14 @@ class GroqPreviewEngine(Engine):
             self.pending=self.pool.submit(self.transcribe,pcm,lambda:epoch!=self.epoch)
         return text
     def chunk(self,sid,seq,pcm):
-        r=super().chunk(sid,seq,pcm);text=r['text'];r['text']='';r['final']=False
+        # As soon as the first decode is scheduled, subsequent packets only
+        # poll its result. Never queue speech that could overflow/erase the first review.
+        if self.pending is not None:
+            if not self.check(sid) or seq!=self.seq or len(pcm)!=PACKET_MAX:raise PreviewError("Invalid or expired preview packet.")
+            self.seq+=1;self.last=self.now();text=self.pump()
+            r={"seq":seq,"text":"","final":False,"transcribing":self.pending is not None,"speech":False}
+        else:
+            r=super().chunk(sid,seq,pcm);text=r["text"];r["text"]="";r["final"]=False
         r.update(reviewOnly=True,reviewFinal=bool(text),reviewText=text,**self._attestation.limits())
         if self._capture_done or (self.pending is None and not self._attestation.usable()):
             self.stop();r.update(stopped=True,transcribing=False,speech=False)

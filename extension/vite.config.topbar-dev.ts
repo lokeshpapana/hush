@@ -15,7 +15,7 @@ export default defineConfig({
       outfile: "dist-topbar-dev/src/content-script.js", format: "iife", target: "chrome114",
       });
       await mkdir("dist-topbar-dev/src/topbar.control",{recursive:true});
-      await buildScript({entryPoints:["src/topbar.control/main.tsx"],bundle:true,outfile:"dist-topbar-dev/src/topbar.control/main.js",format:"esm",target:"chrome114",minify:true,define:{__HUSH_TOPBAR_DEV__:"true",__HUSH_GROQ_REVIEW_PREVIEW__:"true",__HUSH_DEV_PROVIDER_GROUP__:"true",__HUSH_LOCAL_WHISPER_COMPANION__:"true","process.env.NODE_ENV":'"production"'}});
+      await buildScript({entryPoints:["src/topbar.control/main.tsx"],bundle:true,outfile:"dist-topbar-dev/src/topbar.control/main.js",format:"esm",target:"chrome114",minify:true,define:{__HUSH_FRIENDLY_REVIEW__:"false",__HUSH_TOPBAR_DEV__:"true",__HUSH_GROQ_REVIEW_PREVIEW__:"true",__HUSH_DEV_PROVIDER_GROUP__:"true",__HUSH_LOCAL_WHISPER_COMPANION__:"true","process.env.NODE_ENV":'"production"'}});
       const html=(await readFile("src/topbar.control/index.html","utf8")).replace('src="./main.tsx"','src="./main.js"').replace("</head>",'<link rel="stylesheet" href="./main.css"></head>');
       await writeFile("dist-topbar-dev/src/topbar.control/index.html",html);
       await mkdir("dist-topbar-dev/src/mic-permission",{recursive:true});
@@ -23,6 +23,6 @@ export default defineConfig({
       await buildScript({entryPoints:["src/mic-permission/main.ts"], bundle:true, outfile:"dist-topbar-dev/src/mic-permission/main.js",format:"esm",target:"chrome114"});
     },
   }],
-  define: { __HUSH_TOPBAR_DEV__: "true", __HUSH_GROQ_REVIEW_PREVIEW__: "true", __HUSH_DEV_PROVIDER_GROUP__: "true", __HUSH_LOCAL_WHISPER_COMPANION__: "true" },
+  define: { __HUSH_FRIENDLY_REVIEW__: "false", __HUSH_TOPBAR_DEV__: "true", __HUSH_GROQ_REVIEW_PREVIEW__: "true", __HUSH_DEV_PROVIDER_GROUP__: "true", __HUSH_LOCAL_WHISPER_COMPANION__: "true" },
   build: { outDir: "dist-topbar-dev", minify: "esbuild", cssCodeSplit: false },
 });

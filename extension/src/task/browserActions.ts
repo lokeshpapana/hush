@@ -12,7 +12,7 @@ const WEB_APPS: Readonly<Record<string,string>> = {
 const MAX_URL = 2048;
 const MAX_QUERY = 300;
 const MARKETPLACES = new Set(["chromewebstore.google.com","addons.mozilla.org","microsoftedge.microsoft.com"]);
-const LOCAL_ENGINE_PORTS = new Set(["8878","9137","9138"]);
+const LOCAL_ENGINE_PORTS = new Set(["8878","8879","9137","9138"]);
 const SENSITIVE_PATH = /(?:^|[\/;])(?:login|log-in|signin|sign-in|checkout|payment|payments|billing|purchase|delete|submit|oauth|authorize|reset-password|transfer|pay)(?:[\/;]|$)/i;
 const EXECUTABLE_SUFFIX = /\.(?:exe|msi|bat|cmd|ps1|sh|dll|apk|scr|lnk|reg|vbs|jar|app|dmg|pkg)$/i;
 const SECRET_PARAMETER = /^(?:password|passwd|passcode|otp|code|secret|token|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|auth[ _-]?token|authorization|auth|session(?:[ _-]?id)?|jwt|credential|client[ _-]?secret|private[ _-]?key|signature|sig|x-amz-signature|x-amz-credential|x-goog-signature|key-pair-id)$/i;
@@ -97,7 +97,12 @@ export function validPublicQuery(query:string):boolean{
   for(const match of query.matchAll(/https?:\/\/[^\s"'<>]+/gi)){
     const normalized=validateNavigationUrl(match[0]);
     if(!normalized)return false;
-    try{if(isLoopback(new URL(normalized).hostname))return false;}catch{return false;}
+    try{
+      const url=new URL(normalized),pairs=queryPairs(url);
+      // Nested target text can hide internal hosts or URL credentials from the outer matcher.
+      // Public queries conservatively reject all nested URLs (including encoded ones).
+      if(isLoopback(url.hostname)||!pairs||pairs.some(([k,v])=>/https?:\/\//i.test(k+" "+v))||[url.pathname,url.hash].some(v=>/https?:\/\//i.test(decodeBounded(v)||"")))return false;
+    }catch{return false;}
   }
   return true;
 }
@@ -109,9 +114,9 @@ export function searchPlan(raw:string):NavigationPlan|null{
   return {kind:"navigation",action:"search",url:url.href,query};
 }
 export function validNavigationPlan(plan:NavigationPlan):boolean{
-  if(!plan||plan.kind!=="navigation"||validateNavigationUrl(plan.url)!==plan.url)return false;
+  if(!plan||plan.kind!=="navigation")return false;
   if(plan.action==="search"){const expected=typeof plan.query==="string"?searchPlan(plan.query):null;return !!expected&&expected.url===plan.url&&!plan.followUp;}
-  return plan.action==="open"&&plan.query===undefined&&(plan.followUp===undefined||plan.followUp==="summary");
+  return plan.action==="open"&&validateNavigationUrl(plan.url)===plan.url&&plan.query===undefined&&(plan.followUp===undefined||plan.followUp==="summary");
 }
 export type NavigationScope = {tabId:number;windowId:number;url:string|null;panelVersion:number};
 type TabCreateApi = {tabs:{create:(properties:{url:string;active:false;windowId:number})=>Promise<{id?:number;windowId?:number}>}};

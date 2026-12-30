@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {createPortal} from "react-dom";
 import {requestLocalWhisperPermission,validWhisperPair} from "./localWhisper";
+import {friendlyReviewEdition,managedPair} from "./managedConnection";
 import { ListeningSession, VoiceInput, groqRecognizer, type VoiceRoute, type VoiceState,type SpeechApproval } from "./voice";
 
 export type VoiceActivity = {state:VoiceState;notice:string;preview:string};
@@ -35,7 +36,14 @@ export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", 
       if(next==="idle"&&handsfree.current){handsfree.current=false;sessionEnd.current?.();}
       actualState.current=next;setPreview(live);
       setState(next); if (next === "idle") {setMode(null);setActiveRoute("local");clearConsent();}
-      setNotice(message.replace("choose Do task", "choose " + reviewLabel));
+      const friendlyMessage=friendlyReviewEdition
+        ? /Microphone permission was denied|Microphone API or active browser document|Microphone request failed/i.test(message)?"Allow microphone once in the browser, then press Listen again."
+        : /Checking paired local Whisper|reconnecting paired local Whisper/i.test(message)?"Connecting voice…"
+        : /Local Whisper ·/i.test(message)?message.replace(/Local Whisper ·\s*/i,"")
+        : /Local companion rejected|Could not connect to paired localhost|Local companion returned/i.test(message)?"Voice connection isn't ready. You can still type."
+        :message
+        :message;
+      setNotice(friendlyMessage.replace("choose Do task", "choose " + (friendlyReviewEdition?"Send":reviewLabel)));
     };
     const input = new VoiceInput(update, text => callback.current(text));
     const listening = new ListeningSession(update, text => callback.current(text), undefined,undefined,undefined,undefined,text=>commandCallback.current?.(text));
@@ -57,15 +65,15 @@ export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", 
   useEffect(() => { if (disabled && state !== "idle" && !handsfree.current) { voice.current?.cancel(); session.current?.cancel(); } }, [disabled, state]);
   useEffect(()=>{clearConsent();if(actualState.current!=="idle"){voice.current?.cancel("Speech route changed. Microphone off.");session.current?.cancel("Speech route changed. Microphone off.");}},[preferredRoute,preferredMode]);
   useEffect(()=>{if(disabled)clearConsent();},[disabled]);
-  function begin(next: Exclude<VoiceMode, null>, approval?:SpeechApproval) {
+  function begin(next: Exclude<VoiceMode, null>, approval?:SpeechApproval, managed=false) {
     if (disabledRef.current || actualState.current !== "idle" || document.visibilityState !== "visible") {clearConsent();return;}
     // Model routes require a fresh explicit action; native recognition is never an automatic fallback.
     if(wantsModel){
       if(next!=="session"||!onCommand||wantsGroq&&!groqRecognizer()){
         clearConsent();setNotice("Model speech needs an available adapter and hands-free mode. No microphone started.");return;
       }
-      if(!approval){setConsentPending(true);return;}
-      if(!consentPending||approval.route!==preferredRoute||approval.confirmed!==true)return;
+      if(!approval){if(friendlyReviewEdition&&wantsCompanion){void connectManaged();return;}setConsentPending(true);return;}
+      if((!consentPending&&!(friendlyReviewEdition&&managed&&wantsCompanion))||approval.route!==preferredRoute||approval.confirmed!==true)return;
       clearConsent();
     }else if(approval)return;
     window.dispatchEvent(new CustomEvent("hush-other-voice-start",{detail:owner.current}));
@@ -74,6 +82,24 @@ export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", 
     setMode(next);setActiveRoute(preferredRoute);
     if (next === "once") void voice.current?.start(navigator.language || "en-US");
     else void session.current?.start(navigator.language || "en-US",handsfree.current,approval);
+  }
+  async function connectManaged(){
+    if(!friendlyReviewEdition||pairingBusy||disabledRef.current||document.visibilityState!=="visible")return;
+    const stamp=++consentAttempt.current;setPairingBusy(true);setNotice("Connecting voice…");
+    try{
+      // The browser owns this one-time permission prompt. Invoke in the click.
+      const allowed=await requestLocalWhisperPermission();
+      if(stamp!==consentAttempt.current||disabledRef.current||document.visibilityState!=="visible")return;
+      if(!allowed)throw Error("Voice connection permission wasn't granted. You can still type.");
+      const pair=await managedPair("speech");
+      if(stamp!==consentAttempt.current||disabledRef.current||document.visibilityState!=="visible")return;
+      setPairingBusy(false);begin("session",{route:"local-whisper",confirmed:true,pairingCode:pair},true);
+    }catch(e){if(stamp===consentAttempt.current){setPairingBusy(false);setNotice(e instanceof Error?e.message:"Voice isn't connected. You can still type.");}}
+    finally{if(stamp===consentAttempt.current)setPairingBusy(false);}
+  }
+  function openMicPermission(){
+    clearConsent();
+    if(typeof chrome!=="undefined"&&chrome.tabs?.create&&chrome.runtime?.getURL)void chrome.tabs.create({url:chrome.runtime.getURL("src/mic-permission/index.html")}).catch(()=>setNotice("Could not open microphone permission setup."));
   }
   async function confirmCompanion(){
     if(!wantsCompanion||!consentPending||pairingBusy||disabled||!validWhisperPair(pairingCode.trim())||document.visibilityState!=="visible")return;
@@ -93,7 +119,7 @@ export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", 
     <button type="button" className="hush-task-primary" disabled={disabled||!groqRecognizer()||preferredMode!=="session"} onClick={()=>begin("session",{route:"groq-whisper",confirmed:true})}>Approve Groq and start listening</button>
     <button type="button" onClick={()=>{clearConsent();setNotice("Groq Whisper cancelled. Microphone did not start.");}}>Cancel</button>
   </section>;
-  const companionConsent=consentPending&&!active&&wantsCompanion&&<section className="hush-mini-options hush-voice" aria-label="Local Whisper companion setup">
+  const companionConsent=!friendlyReviewEdition&&consentPending&&!active&&wantsCompanion&&<section className="hush-mini-options hush-voice" aria-label="Local Whisper companion setup">
     <strong>Connect local speech model</strong>
     <p>Speech is transcribed on this computer by the optional installed model companion. It reports its actual model after pairing. The browser extension does not bundle model weights (Whisper Base about 57 MiB) or Python runtime. Install and start the companion using the Hush extension ID; it prints a fresh pairing code. No online speech fallback or automatic model download.</p>
     {typeof location!=="undefined"&&/^(?:chrome|moz)-extension:\/\//.test(location.origin)&&<p>Pin this exact extension origin in the companion launcher: <code>{location.origin}</code></p>}
@@ -105,15 +131,17 @@ export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", 
     <button type="button" onClick={()=>{clearConsent();setNotice("Local Whisper pairing cancelled. Microphone did not start.");}}>Cancel</button>
   </section>;
   const consent=groqConsent||companionConsent;
-  useEffect(()=>{if(onActivity)onActivity(active||!notice.startsWith("Start listening")?{state,notice,preview}:null);},[onActivity,state,notice,preview,active]);
+  useEffect(()=>{if(onActivity)onActivity(active||pairingBusy||!notice.startsWith("Start listening")?{state:pairingBusy?"checking":state,notice,preview}:null);},[onActivity,state,notice,preview,active,pairingBusy]);
   if(compact) {
     const stop=()=>{if(mode==="session")session.current?.stop();else if(state==="listening")voice.current?.stop();else voice.current?.cancel();};
     return <div className="hush-mini-listen" aria-label="Voice listening" title={notice}>
-      <button type="button" className={"hush-listen-pill"+(state==="listening"?" is-listening":active?" is-waiting":"")} aria-label={active?"Stop listening":wantsCompanion?"Start local model listening":wantsGroq?"Start Groq Model listening":"Start listening session"} disabled={(!active&&(disabled||consentPending||(wantsModel&&preferredMode!=="session")))||state==="finishing"} onClick={active?stop:()=>begin(preferredMode)}>
-        <span className="hush-listen-dot" aria-hidden="true"/><span>{state==="checking"?"Connecting":state==="finishing"?"Stopping":state==="listening"?(activeRoute==="local-whisper"?"Model listening":activeRoute==="groq-whisper"?"Groq listening":"Listening"):wantsCompanion?"Model Listen":wantsGroq?"Groq Listen":"Listen"}</span>{active&&<span aria-hidden="true">■</span>}
+      <button type="button" className={"hush-listen-pill"+(state==="listening"?" is-listening":active?" is-waiting":"")} aria-label={active?"Stop listening":wantsCompanion&&friendlyReviewEdition?"Start listening":wantsCompanion?"Start local model listening":wantsGroq?"Start Groq Model listening":"Start listening session"} disabled={(!active&&(disabled||consentPending||pairingBusy||(wantsModel&&preferredMode!=="session")))||state==="finishing"} onClick={active?stop:()=>begin(preferredMode)}>
+        <span className="hush-listen-dot" aria-hidden="true"/><span>{pairingBusy||state==="checking"?"Connecting":state==="finishing"?"Stopping":state==="listening"?(activeRoute==="local-whisper"?(friendlyReviewEdition?"Listening":"Model listening"):activeRoute==="groq-whisper"?"Groq listening":"Listening"):wantsCompanion?(friendlyReviewEdition?"Listen":"Model Listen"):wantsGroq?"Groq Listen":"Listen"}</span>{active&&<span aria-hidden="true">■</span>}
       </button>
+      {friendlyReviewEdition&&pairingBusy&&<button type="button" className="hush-mini-cancel" onClick={()=>{clearConsent();setNotice("Voice connection cancelled.");}} aria-label="Cancel connecting">×</button>}
       {active&&<button type="button" className="hush-mini-cancel" aria-label="Cancel listening" title="Stop microphone and cancel waiting commands" onClick={()=>{voice.current?.cancel();session.current?.cancel();}}>×</button>}
       <span className="hush-sr-only" role="status">{notice}</span>
+      {friendlyReviewEdition&&!active&&!pairingBusy&&/allow microphone once|microphone permission|microphone request|microphone API/i.test(notice)&&<button type="button" onClick={openMicPermission} className="hush-mini-icon" title="Allow microphone once" aria-label="Allow microphone once">🎙</button>}
       {consent&&(document.getElementById("hush-groq-consent-slot")?createPortal(consent,document.getElementById("hush-groq-consent-slot")!):consent)}
 
     </div>;

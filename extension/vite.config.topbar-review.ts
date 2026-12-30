@@ -15,7 +15,7 @@ export default defineConfig({
       outfile: "dist-topbar-review/src/content-script.js", format: "iife", target: "chrome114",
       });
       await mkdir("dist-topbar-review/src/topbar.control",{recursive:true});
-      await buildScript({entryPoints:["src/topbar.control/main.tsx"],bundle:true,outfile:"dist-topbar-review/src/topbar.control/main.js",format:"esm",target:"chrome114",minify:true,define:{__HUSH_TOPBAR_DEV__:"false",__HUSH_GROQ_REVIEW_PREVIEW__:"false",__HUSH_DEV_PROVIDER_GROUP__:"true",__HUSH_LOCAL_WHISPER_COMPANION__:"true","process.env.NODE_ENV":'"production"'}});
+      await buildScript({entryPoints:["src/topbar.control/main.tsx"],bundle:true,outfile:"dist-topbar-review/src/topbar.control/main.js",format:"esm",target:"chrome114",minify:true,define:{__HUSH_FRIENDLY_REVIEW__:"false",__HUSH_TOPBAR_DEV__:"false",__HUSH_GROQ_REVIEW_PREVIEW__:"false",__HUSH_DEV_PROVIDER_GROUP__:"true",__HUSH_LOCAL_WHISPER_COMPANION__:"true","process.env.NODE_ENV":'"production"'}});
       const html=(await readFile("src/topbar.control/index.html","utf8")).replace('src="./main.tsx"','src="./main.js"').replace("</head>",'<link rel="stylesheet" href="./main.css"></head>');
       await writeFile("dist-topbar-review/src/topbar.control/index.html",html);
       await mkdir("dist-topbar-review/src/mic-permission",{recursive:true});
@@ -23,6 +23,6 @@ export default defineConfig({
       await buildScript({entryPoints:["src/mic-permission/main.ts"], bundle:true, outfile:"dist-topbar-review/src/mic-permission/main.js",format:"esm",target:"chrome114"});
     },
   }],
-  define: { __HUSH_TOPBAR_DEV__: "false", __HUSH_GROQ_REVIEW_PREVIEW__: "false", __HUSH_DEV_PROVIDER_GROUP__: "true", __HUSH_LOCAL_WHISPER_COMPANION__: "true" },
+  define: { __HUSH_FRIENDLY_REVIEW__: "false", __HUSH_TOPBAR_DEV__: "false", __HUSH_GROQ_REVIEW_PREVIEW__: "false", __HUSH_DEV_PROVIDER_GROUP__: "true", __HUSH_LOCAL_WHISPER_COMPANION__: "true" },
   build: { outDir: "dist-topbar-review", minify: "esbuild", cssCodeSplit: false },
 });

@@ -19,7 +19,9 @@
     "test:research-contract": "node scripts/test-research-contract.mjs",
     "build:topbar-dev": "tsc && vite build --config vite.config.topbar-dev.ts",
     "test:topbar-dev": "node scripts/test-topbar-dev.mjs",
-    "test:topbar-dev-build": "node scripts/check-topbar-dev-build.mjs"
+    "test:topbar-dev-build": "node scripts/check-topbar-dev-build.mjs",
+    "build:topbar-friendly": "tsc && vite build --config vite.config.topbar-friendly.ts",
+    "test:topbar-friendly": "node scripts/test-friendly-review.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

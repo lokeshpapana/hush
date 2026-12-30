@@ -17,6 +17,8 @@ import {openNativeApp,nativeAppLabels,type AppApproval} from "./nativeApps";
 import {AppLaunchReview} from "./AppLaunchReview";
 import {pageExcerpt,quickPageSummary,formatPageExcerpt,type PageExcerpt} from "./groundedAnswer";
 import {PageExcerptReview} from "./PageExcerptReview";
+import {friendlyReviewEdition,managedPair} from "./managedConnection";
+import {friendlyLocalReply,missingFieldLabel} from "./friendlyChat";
 
 // Firefox exposes its promise-based API as browser; Chromium uses chrome.
 const actionsApi = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
@@ -28,12 +30,13 @@ type GuideReview = {kind:"guide";tabId:number;steps:GuideStep[];next:number;prev
 export type TaskStatus="idle"|"working"|"review"|"ready"|"needs_attention";
 type Pending =
   | { kind: "fill"; page: BoundPage; mutations: Mutation[]; manualHandoff?:{answered:number;skipped:number} }
+  | {kind:"clarify_field";page:BoundPage;field:Field}
   | { kind: "tables"; page: BoundPage }
   | {kind:"voice_export";page:BoundPage;mode:"table"|"page_text";tableId?:string;source?:string}
   | {kind:"navigation";plan:NavigationPlan;scope:NavigationScope}
   | {kind:"research";request:ResearchPlan;scope:NavigationScope}
   | {kind:"research_result";receipt:ResearchReceipt;scope:NavigationScope}
-  | {kind:"page_excerpt";result:PageExcerpt;page:BoundPage;source:string}
+  | {kind:"page_excerpt";result:PageExcerpt;page:BoundPage;source:string;saveRequested?:boolean}
   | {kind:"app_open";app:"calculator"|"notepad";scope:NavigationScope}
   | {kind:"profile";page:BoundPage;request:ProfilePlan}
   | {kind:"form_questions";page:BoundPage;fields:Field[]}
@@ -86,7 +89,7 @@ function download(text: string, name: string, type: string) {
 
 export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange, compactBar, onProfileFill,onTaskStatus }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void; compactBar?: (setText: (text:string)=>void, disabled:boolean, expanded:boolean, toggle:()=>void,enqueue:(text:string)=>void,clearQueue:()=>void)=>ReactNode; onProfileFill?:()=>void;onTaskStatus?:(status:TaskStatus)=>void } = {}) {
   const [command, setCommand] = useState("");
-  const [expanded,setExpanded]=useState(false);
+  const [expanded,setExpanded]=useState(friendlyReviewEdition);
   const compact=!!compactBar;
   const [busy, setBusy] = useState(false);
   const operationLock=useRef(false);
@@ -233,12 +236,13 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   }
   async function optionalPageDraft(){
     if(!pending||pending.kind!=="page_excerpt")throw Error("No reviewed local evidence.");
-    const {page,source,result}=pending;
+    const {page,source,result,saveRequested}=pending;
     await ensureTab(page.tabId);
     if(!source.trim())throw Error("No visible source to use.");
     const generation:Generation=result.kind==="page_summary"
       ?{mode:"summary",instruction:"Summarize only the approved page source.",scope:"page"}
       :{mode:"answer",instruction:"Draft an answer only from the approved page source. If it does not contain the answer, say so. Question: "+result.question,scope:"page",purpose:"contextual_answer"};
+    generation.saveRequested=saveRequested;
     const engine=await inspectEngine();assertRunLive();
     if(engine.requiresConsent){setPending({kind:"provider",page,engine,request:generation,source});report("Review the exact task and source scope before using the optional model. No data sent.");return;}
     await completeGeneration(page,generation,source,engine);
@@ -397,13 +401,25 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   function run(raw: string, queued?:QueuedVoice) {
     if (operationLock.current) return;
     const request = raw.trim();
-    setActiveRequest(request); setHeardCommand(queued?request:""); log("You", request); setCommand(""); if(compact)setExpanded(false);
+    setActiveRequest(request); setHeardCommand(queued?request:""); log("You", request); setCommand(""); if(compact&&!friendlyReviewEdition)setExpanded(false);
     void perform(async () => {
       if(queued){
         const now=await activeTabInfo();assertRunLive();
         if(now.tabId!==queued.tabId||now.windowId!==queued.windowId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed since the voice command. Waiting queue cleared; repeat the task on the correct page.");}
       }
       const plan = planTask(request);
+      if(friendlyReviewEdition&&pending?.kind==="clarify_field"){
+        if(/^cancel[.!]?$/i.test(request)){resetTask();report("No problem. Nothing changed.");return;}
+        if(plan.kind==="unknown"){
+          const {page,field}=pending;
+          await ensureTab(page.tabId);assertRunLive();
+          const resolved=resolveAssignments(page.snapshot,[{label:field.label,value:request}]);
+          if(resolved.error)throw Error(resolved.error);
+          resetTask();setPending({kind:"fill",page,mutations:resolved.mutations});report("I have the value. Check it before I fill this field.");return;
+        }
+      }
+      const localReply=friendlyReviewEdition?friendlyLocalReply(request):null;
+      if(localReply){resetTask();report(localReply);return;}
       if (plan.kind === "control") {
         if (plan.name === "apply") return applyPending();
         if (plan.name === "undo") return undoLast();
@@ -415,7 +431,14 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
         return saveGenerated();
       }
       resetTask(); setLastExport(null);setLastNavigation(null);
-      if (plan.kind === "unknown") throw new Error(plan.reason);
+      if(friendlyReviewEdition&&plan.kind==="unknown"){
+        const label=missingFieldLabel(request);
+        if(label){
+          const page=await scanPage(assertRunLive);const field=matchField(page.snapshot,label);
+          if(field){setPending({kind:"clarify_field",page,field});setExpanded(true);report("What should I put in "+field.label+"?");return;}
+        }
+      }
+      if (plan.kind === "unknown") throw new Error(friendlyReviewEdition?"I’m not sure what to do with that yet. "+plan.reason:plan.reason);
       if(plan.kind==="navigation"||plan.kind==="research"||plan.kind==="app_open"){
         const scope=await captureNavigation();
         if(plan.kind==="navigation"){setPending({kind:"navigation",plan,scope});report(plan.action==="search"?"Review the exact public search query and destination. No website opened yet.":"Review the exact website destination. No new tab opened yet.");}
@@ -477,17 +500,18 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       if ((plan.mode === "summary" || plan.mode === "explain") && !source.trim()) throw new Error("No visible page text to use.");
       // Model-free first for a plain current-page summary or factual source question.
       // User can explicitly review an optional model draft without losing the fast local path.
-      if(plan.kind==="model"&&((plan.mode==="summary"&&quickPageSummary(request))||plan.purpose==="contextual_answer")){
+      if(plan.kind==="model"&&((plan.mode==="summary"&&quickPageSummary(plan.instruction))||plan.purpose==="contextual_answer")){
         await ensureTab(page.tabId);
         const result=pageExcerpt(plan.instruction,source,plan.mode==="summary");
-        setPending({kind:"page_excerpt",result,page,source});
+        setPending({kind:"page_excerpt",result,page,source,saveRequested:!queued&&plan.saveRequested});
+        if(!queued&&plan.saveRequested){const name=safeName(page.snapshot.title,"page-evidence.txt");download(formatPageExcerpt(result),name,"text/plain;charset=utf-8");setLastExport({name,detail:"Exact local source excerpts. Check browser Downloads."});report("Download requested: "+name+". Exact source excerpts.");return;}
         report(result.status==="evidence"?`Selected ${result.excerpts.length} exact source excerpt(s) locally. No model or network call. Check the source.`:"No sufficiently relevant visible source evidence. No answer was invented.");
         return;
       }
       const generation:Generation = { mode: plan.mode, instruction: plan.instruction, saveRequested: queued?false:plan.saveRequested,scope:plan.scope,purpose:plan.purpose };
       if(plan.purpose==="contextual_answer")generation.instruction="Use only the approved source text to answer this question. If evidence is missing, say that it is missing; do not invent personal facts or citations. Question: "+plan.instruction;
       if(plan.purpose==="planning")generation.instruction="Draft a proposed plan only. Clearly label assumptions and missing checks. Do not claim any source retrieval, execution or completed work. Task: "+plan.instruction;
-      setNotice("Checking the Action Engine destination without sending task or page text.");
+      setNotice(friendlyReviewEdition?"Finding the best available answer…":"Checking the Action Engine destination without sending task or page text.");
       const engine = await inspectEngine();assertRunLive();
       if (engine.requiresConsent) {
         setPending({ kind: "provider", page, engine, request: generation, source });
@@ -528,7 +552,8 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     const approved = pending;
     if (!includePageContext && (approved.request.mode === "summary" || approved.request.mode === "explain" || approved.request.purpose==="contextual_answer")) throw new Error("This page analysis needs page text; use the offline engine if you don't want to share it.");
     const source = includePageContext ? approved.source : "";
-    const code = pairingCode.trim();
+    const code = friendlyReviewEdition?await managedPair("action"):pairingCode.trim();
+    assertRunLive();
     if (!code) throw new Error("Enter the temporary code from the shared Action Engine terminal.");
     resetTask(); // one approval, one request; any retry requires review again
     await completeGeneration(approved.page, approved.request, source, approved.engine, { confirmed: true, includePageContext, pairingCode: code, ...(approved.engine.routes ? { routeReviewed: true as const } : {}) });
@@ -548,21 +573,21 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       {!compact && <header>{friendly ? <><span className="hush-task-eyebrow">YOUR BROWSER WORKSPACE</span><h1>Let’s get things done.</h1><p>Start listening or type a task. You decide whether to hear a response.</p></> : <><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></>}</header>}
       {(!compact || expanded) && <form onSubmit={submit} className="hush-task-form hush-command-form">
         {!compact && friendly && commandAddon?.(setCommand, busy)}
-        <label htmlFor="hush-task-command">{friendly ? "Transcript / typed task" : "Task"}</label>
+        <label htmlFor="hush-task-command">{friendlyReviewEdition?"Ask Hush or give it a task":friendly ? "Transcript / typed task" : "Task"}</label>
         <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={compact?1:3}
-          placeholder="Fill Feedback with Clear and practical examples." disabled={busy}
+          placeholder={pending?.kind==="clarify_field"?"Enter "+pending.field.label+"…":friendlyReviewEdition?"Ask anything, or say what to do…":"Fill Feedback with Clear and practical examples."} disabled={busy}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (command.trim()) run(command); } }} />
         {!compact && !friendly && commandAddon?.(setCommand, busy)}
-        <button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : "Do task"}</button>
+        <button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : friendlyReviewEdition?"Send":"Do task"}</button>
       </form>}
-      {(!compact || expanded) && <div className="hush-task-chips" aria-label="Quick actions">
+      {(!compact || expanded) && !friendlyReviewEdition && <div className="hush-task-chips" aria-label="Quick actions">
         <button onClick={() => run("Export table")} disabled={busy}>Export table</button>
         <button onClick={() => run("Summarize this page")} disabled={busy}>Summarize</button>
         <button onClick={() => run("Save page text")} disabled={busy}>Save text</button>
         <button onClick={() => setCommand("Draft a reply ")} disabled={busy}>Draft reply</button>
       </div>}
       {compact&&(busy||notice||pending)&&<section aria-label="Task activity" className={"hush-activity-glass hush-action-activity"+(busy?" is-working":"")+(error?" is-error":"")}>
-        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{busy?"Working":error?"Needs attention":pending?"Waiting for your review":"Task update"}</strong>{!busy&&!pending&&<button aria-label="Dismiss status" onClick={()=>{setNotice("");setActiveRequest("");}}>×</button>}</div>
+        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{busy?"Working":error?"Needs attention":pending?.kind==="clarify_field"?"One question":pending?"Waiting for your review":"Task update"}</strong>{!busy&&!pending&&<button aria-label="Dismiss status" onClick={()=>{setNotice("");setActiveRequest("");}}>×</button>}</div>
         {activeRequest&&<div className="hush-activity-request">{activeRequest}</div>}
         {heardCommand&&!busy&&<button type="button" aria-label="Edit heard command" onClick={editHeardCommand}>Edit heard command</button>}
         <p role={error?"alert":"status"}>{notice||"Working on your request…"}</p>
@@ -621,6 +646,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
           <button disabled={busy} onClick={()=>{const count=pending.completed.length;resetTask();report(count?`Guide cancelled after ${count} verified step(s).`:"Guide cancelled. No step executed.");}}>Cancel</button>
         </div>
       )}
+      {pending?.kind==="clarify_field"&&<button disabled={busy} onClick={()=>{resetTask();report("No problem. Nothing changed.");}}>Cancel question</button>}
       {pending?.kind === "fill" && (
         <div className="hush-task-card">
           <h2>Review edits</h2>{pending.manualHandoff&&<p>{pending.manualHandoff.answered} exact answers to apply; {pending.manualHandoff.skipped} eligible fields skipped. Complete remaining questions and final submission manually.</p>}<p>Review the exact replacement text. Hush never clicks Submit or Send, but a website may autosave or react to field edits.</p>
@@ -650,21 +676,21 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
           <h2>Approve {pending.engine.routes ? "the provider group" : providerLabel(pending.engine.provider)} for this task?</h2>
           <span className="hush-task-meta">{pending.engine.model} · {pending.engine.local ? "loopback provider" : "external provider (data leaves this PC)"}</span>
           {pending.engine.routes ? <><p>Approve the task-specific routing order. Routine requests prefer the configured small Groq model, NVIDIA Lightning, then Cloudflare; research/planning prefers configured NVIDIA Super. Approve every listed destination. Only temporary network errors or rate limits permit fallback. No paid routing or account upgrades; free-tier account/model setup must be independently verified by the operator.</p><ol>{resolveProviderRoutes(pending.engine.routes, pending.request.instruction).map(r => <li key={r.provider}>{providerLabel(r.provider)} · {r.model}</li>)}</ol></> : <p>Uses the existing AutoML provider configuration. No local model weights. One approved request; provider quotas/charges may apply. No automatic fallback.</p>}
-          <label htmlFor="hush-pairing-code">Temporary local pairing code (from engine terminal)</label>
+          {!friendlyReviewEdition&&<><label htmlFor="hush-pairing-code">Temporary local pairing code (from engine terminal)</label>
           <input id="hush-pairing-code" type="password" value={pairingCode} onChange={e => setPairingCode(e.target.value)} maxLength={128} autoComplete="off" spellCheck={false} placeholder="Pairing code" disabled={busy} className="hush-task-pairing" />
-          <p>The code is used only to pair this popup with the local engine and stays in popup memory.</p>
+          <p>The code is used only to pair this popup with the local engine and stays in popup memory.</p></>}
           <strong>Exact task text to send</strong><pre className="hush-task-output">{pending.request.instruction}</pre>
           <strong>Optional page text to send</strong>
           <pre className="hush-task-output">{pending.source || "(no visible page text)"}</pre>
           <p>Only choose page text if you are comfortable sharing the preview with {pending.engine.routes ? "every destination listed above" : providerLabel(pending.engine.provider)}. Passwords or confidential visible information may still be present on a page; it is not guaranteed redacted.</p>
-          <button disabled={busy || !pairingCode.trim() || pending.request.mode === "summary" || pending.request.mode === "explain" || pending.request.purpose==="contextual_answer"} onClick={() => void perform(() => approveProvider(false))}>Approve task only (no page text)</button>
-          <button className="hush-task-primary" disabled={busy || !pairingCode.trim() || !pending.source.trim()} onClick={() => void perform(() => approveProvider(true))}>Approve task + page text</button>
+          <button disabled={busy || (!friendlyReviewEdition&&!pairingCode.trim()) || pending.request.mode === "summary" || pending.request.mode === "explain" || pending.request.purpose==="contextual_answer"} onClick={() => void perform(() => approveProvider(false))}>{friendlyReviewEdition?"Send message only":"Approve task only (no page text)"}</button>
+          <button className="hush-task-primary" disabled={busy || (!friendlyReviewEdition&&!pairingCode.trim()) || !pending.source.trim()} onClick={() => void perform(() => approveProvider(true))}>{friendlyReviewEdition?"Allow this page context":"Approve task + page text"}</button>
           <button disabled={busy} onClick={() => { resetTask(); report("Approval cancelled. No task or page text sent to the provider."); }}>Cancel provider request</button>
         </div>
       )}
       {pending?.kind === "generated" && (
         <div className="hush-task-card">
-          <h2>{pending.purpose==="planning"?"Review proposed plan":isDraft?"Review draft":"Review result"}</h2>
+          <h2>{pending.purpose==="planning"?"Review proposed plan":isDraft?"Review draft":friendlyReviewEdition?"Hush":"Review result"}</h2>
           <p>Source: {pending.scope==="task"?"Approved task text only; no page source":pending.page.snapshot.title || "reviewed page"}</p>
           {pending.purpose==="planning"&&<p>Unverified plan draft, not an executed deployment or research report.</p>}
           {pending.purpose==="contextual_answer"&&<p>Draft answer from bounded page text. Check the page; missing or unsupported details are not verified.</p>}

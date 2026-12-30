@@ -71,13 +71,13 @@ export function planTask(raw: string): Plan {
     return {kind:"profile",registration:true,objective:text};
   }
   if(/^(?:answer|complete|respond\s+to)\b.*\b(?:form\s+questions|questions\s+(?:in|on)\s+(?:this|the)\s+form|questions\s+on\s+this\s+page|fields\s+(?:in|on)\s+(?:this|the)\s+form|(?:this|the)\s+form)\b/is.test(text)){
-    if(/\b(?:using|with|from)\s+(?:my\s+)?(?:saved\s+)?(?:profile|details)\b/i.test(text))return {kind:"profile",registration:false,objective:text};
     const exact=/\b(?:using|with)\s+(?:these\s+)?exact\s+answers\s*:\s*([\s\S]+)$/i.exec(text);
     if(exact){
       const answers=extractExplicitAnswers(exact[1]);
       if(!answers)return unknown("Provide one exact field label: answer per line. No answers guessed.");
       return {kind:"form_questions",objective:text,answers};
     }
+    if(/\b(?:using|with|from)\s+(?:my\s+)?(?:saved\s+)?(?:profile|details)\b/i.test(text))return {kind:"profile",registration:false,objective:text};
     if(/\b(?:using|with|from|based\s+on)\s+(?:the\s+)?selected\s+(?:text|facts|content)\b/i.test(text))return {kind:"form_questions",objective:text,source:"selected"};
     const facts=/\b(?:using|with|based\s+on)\s+(?:these\s+)?facts\s*:\s*([\s\S]+)$/i.exec(text);
     if(facts){const answers=extractExplicitAnswers(facts[1]);if(answers)return {kind:"form_questions",objective:text,answers};}
@@ -98,8 +98,8 @@ export function planTask(raw: string): Plan {
   if(search){
     const tail=search[1].trim();
     const follow=/^(.+?)(?:[;,]\s*|\s+(?:and\s+then|and|then)\s+)(?:give\s+(?:me\s+)?a\s+summary|summari[sz]e|compare|investigate|verify|write\s+(?:a\s+)?report|explain\s+(?:the\s+findings|it)|tell\s+me\s+(?:about|whether|what)|answer)\b[\s\S]*$/i.exec(tail);
+    if(/\b(?:on|in)\s+(?:this|the)\s+(?:page|tab)\s*$/i.test(follow?follow[1]:tail))return unknown("Web search is separate from current-page tasks. For this page, point to an exact heading or ask about its visible text.");
     if(follow){const requested=tail.slice(follow[1].length);return research(follow[1],/\bcompare\b/i.test(requested)?"compare":/\b(?:investigate|verify)\b/i.test(requested)?"investigate":"search_summary",text);}
-    if(/\b(?:on|in)\s+(?:this|the)\s+(?:page|tab)\s*$/i.test(tail))return unknown("Web search is separate from current-page tasks. For this page, point to an exact heading or ask about its visible text.");
     return searchPlan(tail)||unknown("Enter a public web-search query under 300 characters without passwords or secrets. No search opened.");
   }
   // Explicit genuine research signals must not fall through to a generic model draft.
@@ -144,6 +144,7 @@ export function planTask(raw: string): Plan {
     return unknown("Do you mean the current page or a public web search? Say 'Summarize this page' or 'Search the web for … and summarize'.");
   }
   if (/^explain\b/i.test(text)) {
+    if(EVIDENCE_SIGNAL.test(text)&&!pageScope)return research(text,"research",text);
     if(pageScope)return modelPlan("explain",text);
     return {...modelPlan("answer",text) as Extract<Plan,{kind:"model"}>,scope:"task"};
   }
@@ -155,6 +156,7 @@ export function planTask(raw: string): Plan {
       return {...modelPlan("answer",text) as Extract<Plan,{kind:"model"}>,purpose:"contextual_answer"};
     return {...modelPlan("answer",text) as Extract<Plan,{kind:"model"}>,scope:"task"};
   }
+  if (/^(?:chat about|tell me about|let[’']s talk about|give me advice (?:on|about)|help me understand)\b/i.test(text)&&!PROTECTED_MANUAL.test(text)) return {kind:"model",mode:"chat",instruction:text,scope:"task"};
   return unknown('Try "Fill Feedback with Great workshop", "Open https://example.com", "Search the web for …", or "Summarize this page".');
 }
 
