@@ -1,7 +1,7 @@
-// Browser-local speech recognition only. No audio upload, storage or provider fallback.
+// Local recognition by default. Optional named Groq preview adapter requires fresh explicit session approval.
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
 type Recognition = {
-  processLocally: boolean; lang: string; continuous: boolean; interimResults: boolean;
+  readonly route?: "groq-whisper"; processLocally: boolean; lang: string; continuous: boolean; interimResults: boolean;
   onaudiostart: (() => void) | null;
   onresult: ((event: { resultIndex: number; results: ArrayLike<SpeechResult> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
@@ -9,11 +9,30 @@ type Recognition = {
   start(): void; stop(): void; abort(): void;
 };
 type RecognitionConstructor = { new(): Recognition; available?: (options: { langs: string[]; processLocally: true }) => Promise<string>; install?: (options:{langs:string[];processLocally:true})=>Promise<boolean> };
+type GroqConstructor = { new(): Recognition; readonly route:"groq-whisper"; available:(options:{langs:string[]})=>Promise<string> };
+export type VoiceRoute = "local" | "groq-whisper";
+export type GroqSpeechApproval = { readonly route:"groq-whisper"; readonly confirmed:true };
+export function groqRecognizer(scope: object = globalThis): GroqConstructor|undefined {
+  const ctor=(scope as {__HUSH_GROQ_SPEECH__?:GroqConstructor}).__HUSH_GROQ_SPEECH__;
+  return typeof ctor==="function"&&ctor.route==="groq-whisper"&&typeof ctor.available==="function"?ctor:undefined;
+}
+function isApprovedGroq(approval?:GroqSpeechApproval) { return approval?.route==="groq-whisper"&&approval.confirmed===true; }
+function configureRecognition(r:Recognition, remote:boolean, lang:string, continuous:boolean){
+  if(remote){
+    if(r.route!=="groq-whisper"||r.processLocally!==false)throw new Error("Invalid Groq recognition adapter");
+  }else{
+    if(r.route==="groq-whisper"||!("processLocally" in r))throw new Error("Local speech unavailable");
+    r.processLocally=true;
+    if(r.processLocally!==true)throw new Error("Local speech unavailable");
+  }
+  r.lang=lang;r.continuous=continuous;r.interimResults=true;
+  if(r.continuous!==continuous)throw new Error("Requested listening mode unavailable");
+}
 export type VoiceState = "idle" | "checking" | "listening" | "finishing";
 type Update = (state: VoiceState, notice: string, preview?: string) => void;
 export function localRecognizer(scope: object = globalThis): RecognitionConstructor | undefined {
   const browser = scope as { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor };
-  return [browser.SpeechRecognition, browser.webkitSpeechRecognition].find(ctor => typeof ctor?.available === "function" && "processLocally" in ctor.prototype);
+  return [browser.SpeechRecognition, browser.webkitSpeechRecognition].find(ctor => typeof ctor?.available === "function" && (ctor as RecognitionConstructor & {route?:string}).route !== "groq-whisper" && "processLocally" in ctor.prototype);
 }
 export class VoiceInput {
   private attempt = 0;
@@ -36,7 +55,7 @@ export class VoiceInput {
     if (this.state !== "idle") return;
     const token = ++this.attempt;
     const Ctor = this.detect();
-    if (!Ctor?.available) return this.report("idle", "On-device dictation is not supported here. Type your task instead.");
+    if (!Ctor?.available || (Ctor as RecognitionConstructor & {route?:string}).route==="groq-whisper") return this.report("idle", "On-device dictation is not supported here. Type your task instead.");
     this.report("checking", "Checking the browser's local speech language pack…");
     this.timer = setTimeout(() => { if (this.attempt === token) this.cancel("Local speech check timed out. Type your task instead."); }, 5000);
     try {
@@ -48,7 +67,7 @@ export class VoiceInput {
       clearTimeout(this.timer);
       const r = new Ctor();
       this.recognizer = r;
-      if (!("processLocally" in r)) throw new Error("Local speech unavailable");
+      if (r.route==="groq-whisper"||!("processLocally" in r)) throw new Error("Local speech unavailable");
       r.processLocally = true;
       if (r.processLocally !== true) throw new Error("Local speech unavailable");
       r.lang = lang; r.continuous = false; r.interimResults = true;
@@ -105,9 +124,11 @@ export class ListeningSession {
   private pausedForSpeech = false;
   private utteranceTimer?: ReturnType<typeof setTimeout>;
   private utterance = "";
+  private remote=false;
+  private remoteCtor?:GroqConstructor;
   constructor(private readonly update: Update, private readonly transcript: (text: string) => void,
     private readonly detect = localRecognizer, private readonly maxMs = 900_000, private readonly idleMs = 300_000,
-    private readonly rearmMs = 250, private readonly command?: (text:string)=>void, private readonly commandPauseMs=350) {}
+    private readonly rearmMs = 250, private readonly command?: (text:string)=>void, private readonly commandPauseMs=350, private readonly detectGroq=groqRecognizer) {}
   private report(state: VoiceState, notice: string, preview = "") { this.state = state; this.update(state, notice, preview); }
   private release() {
     const r = this.recognition; this.recognition = undefined;
@@ -117,7 +138,7 @@ export class ListeningSession {
     this.generation++;
     clearTimeout(this.rearmTimer); clearTimeout(this.maxTimer); clearTimeout(this.idleTimer); clearTimeout(this.finishTimer); clearTimeout(this.startTimer); clearTimeout(this.utteranceTimer);
     this.release();
-    this.finalText = ""; this.utterance="";this.handsfree=false;this.pausedForSpeech=false; this.state = "idle"; this.stopReason = "";
+    this.finalText = ""; this.utterance="";this.handsfree=false;this.pausedForSpeech=false; this.state = "idle"; this.stopReason = ""; this.remote=false;this.remoteCtor=undefined;
   }
   private finish() {
     const text = this.finalText.trim();
@@ -133,16 +154,21 @@ export class ListeningSession {
   dispose() { this.reset(); }
   private refreshIdle() {
     clearTimeout(this.idleTimer);
-    if(this.handsfree)return;
+    if(this.handsfree&&!this.remote)return;
     this.idleTimer = setTimeout(() => this.stop("Session ended after 5 minutes without final speech."), this.idleMs);
   }
-  async start(lang: string, handsfree=false) {
+  async start(lang: string, handsfree=false, approval?:GroqSpeechApproval) {
     if (this.state !== "idle") return;
+    const remote=isApprovedGroq(approval);
+    if(approval!==undefined&&!remote)return this.cancel("Groq Whisper requires explicit session approval. No microphone started.");
+    if(remote&&(!handsfree||!this.command))return this.cancel("Groq Whisper is only available for hands-free review sessions. No microphone started.");
+    this.remote=remote;this.remoteCtor=remote?this.detectGroq():undefined;
+    if(remote&&!this.remoteCtor)return this.cancel("Groq Whisper is not configured for this preview. No microphone started.");
     this.handsfree=handsfree&&!!this.command;
     this.lang = lang;
     const token = ++this.generation;
-    this.report("checking", "Checking the local speech language pack for this session…");
-    if(!this.handsfree)this.maxTimer = setTimeout(() => this.stop("Session reached its 15-minute limit."), this.maxMs);
+    this.report("checking", remote?"Checking approved Groq Whisper transcription route…":"Checking the local speech language pack for this session…");
+    if(!this.handsfree||remote)this.maxTimer = setTimeout(() => this.stop("Session reached its 15-minute limit."), this.maxMs);
     this.refreshIdle();
     await this.arm(token);
   }
@@ -150,11 +176,14 @@ export class ListeningSession {
   private dispatchUtterance(){
     if(!this.handsfree||this.pausedForSpeech||this.state==="idle"||this.state==="finishing")return;
     const spoken=this.utterance.trim();this.utterance="";
-    const command=/^hush[\s,:-]+(.+)$/is.exec(spoken)?.[1]?.trim();
-    if(!command){this.report(this.state,"Listening. Begin a command with Hush.",spoken);return;}
+    const command=/^(?:hey[\s,]+)?hush[\s.,:;!?—–-]+(\p{L}.*)$/isu.exec(spoken)?.[1]?.trim()
+      // Whisper may punctuate an imperative verb as a spoken pause. Normalize only
+      // the exact leading recognized verb; preserve the rest, including field value.
+      .replace(/^(fill|set|extract|export|save|download|summari[sz]e|explain|draft|compose|write|prepare|answer)[,.:]\s*(?=[\p{L}\p{N}"'])/iu,"$1 ");
+    if(!command){this.report(this.state,this.remote?"Groq Whisper · listening. Begin a command with Hush.":"Listening. Begin a command with Hush.",spoken);return;}
     if(Array.from(command).length>2000){this.report(this.state,"Command was too long. Say a shorter instruction.");return;}
     this.command?.(command);
-    this.report(this.state,"Command queued. Still listening for the next Hush command.",spoken);
+    this.report(this.state,this.remote?"Groq Whisper · command queued. Still listening for the next Hush command.":"Command queued. Still listening for the next Hush command.",spoken);
   }
   suspendForSpeech():boolean{
     if(!this.handsfree||this.state==="idle"||this.state==="finishing")return false;
@@ -165,30 +194,32 @@ export class ListeningSession {
   }
   resumeAfterSpeech(){
     if(!this.handsfree||!this.pausedForSpeech||this.state==="idle")return;
-    this.pausedForSpeech=false;this.report("checking","Reply finished · reconnecting microphone…");void this.arm(this.generation);
+    this.pausedForSpeech=false;this.report("checking",this.remote?"Reply finished · reconnecting approved Groq Whisper microphone…":"Reply finished · reconnecting microphone…");void this.arm(this.generation);
   }
   private async arm(token: number) {
     if (!this.isActive(token)) return;
     try {
-      const Ctor = this.detect();
-      if (!Ctor?.available) {
-        if(token===this.generation)this.cancel("This browser does not support on-device speech recognition. No online fallback.");
+      const remote=this.remote;
+      const Ctor=remote?this.remoteCtor:this.detect();
+      if (!Ctor?.available || (remote&&Ctor!==this.detectGroq()) || (!remote&&(Ctor as RecognitionConstructor & {route?:string}).route==="groq-whisper")) {
+        if(token===this.generation)this.cancel(remote?"Approved Groq Whisper adapter is unavailable or changed. No fallback.":"This browser does not support on-device speech recognition. No online fallback.");
         return;
       }
-      if (await Ctor.available({ langs: [this.lang], processLocally: true }) !== "available") {
-        if (token === this.generation) this.cancel("Local speech language pack unavailable. Install the language pack in a supported browser, or type instead. No online fallback.");
+      if(remote)this.startTimer=setTimeout(()=>{if(this.isActive(token))this.cancel("Groq Whisper route check timed out. No fallback.");},5000);
+      if ((remote?await (Ctor as GroqConstructor).available({langs:[this.lang]}):await (Ctor as RecognitionConstructor).available!({langs:[this.lang],processLocally:true})) !== "available") {
+        if (token === this.generation) this.cancel(remote?"Groq Whisper is unavailable. No fallback.":"Local speech language pack unavailable. Install the language pack in a supported browser, or type instead. No online fallback.");
         return;
       }
       if (!this.isActive(token)) return;
+      clearTimeout(this.startTimer);
+      if(remote&&Ctor!==this.detectGroq())return this.cancel("Approved Groq Whisper adapter changed. No fallback.");
       const r = new Ctor();
       this.recognition = r;
-      if (!("processLocally" in r)) throw new Error("Local speech unavailable");
-      r.processLocally = true; r.continuous = true; r.interimResults = true; r.lang = this.lang;
-      if (r.processLocally !== true || r.continuous !== true) throw new Error("Continuous local speech unavailable");
+      configureRecognition(r,remote,this.lang,true);
       const active = () => {
         if (token !== this.generation || this.recognition !== r || this.state === "finishing") return;
         clearTimeout(this.startTimer);
-        this.report("listening",this.handsfree?"Microphone active. Say Hush followed by a task.":"Microphone active. Speak now; stop to review.",this.handsfree?this.utterance:this.finalText);
+        this.report("listening",remote?"Groq Whisper · microphone active; speech clips sent to Groq. Stop or Silent anytime.":this.handsfree?"Microphone active. Say Hush followed by a task.":"Microphone active. Speak now; stop to review.",this.handsfree?this.utterance:this.finalText);
       };
       r.onaudiostart = active;
       r.onresult = e => {
@@ -198,12 +229,13 @@ export class ListeningSession {
           let interim="", final="";
           for(let i=e.resultIndex;i<e.results.length;i++){const part=e.results[i][0].transcript.trim();if(e.results[i].isFinal)final+=" "+part;else interim+=" "+part;}
           if(final.trim()){
+            if(remote)this.refreshIdle();
             this.utterance=(this.utterance+" "+final.trim()).trim();
             if(Array.from(this.utterance).length>2000){this.utterance="";clearTimeout(this.utteranceTimer);this.report("listening","Command was too long. Say a shorter instruction.");return;}
           }
           clearTimeout(this.utteranceTimer);
           if(this.utterance&&(!interim.trim()))this.utteranceTimer=setTimeout(()=>this.dispatchUtterance(),this.commandPauseMs);
-          this.report("listening","Heard speech · say Hush before a task.",Array.from((this.utterance+" "+interim).trim()).slice(0,2000).join(""));
+          this.report("listening",remote?"Groq Whisper · transcript received; say Hush before a task.":"Heard speech · say Hush before a task.",Array.from((this.utterance+" "+interim).trim()).slice(0,2000).join(""));
           return;
         }
         let received = false, interim = "";
@@ -230,23 +262,24 @@ export class ListeningSession {
       r.onerror = event => {
         if (token !== this.generation || this.recognition !== r) return;
         // A natural no-speech pause is re-armed on normal end, but only until idle/max timeout.
-        if (event.error === "no-speech" && this.state !== "finishing") return;
-        this.cancel("Local listening ended because of a microphone or recognition error. No online fallback.");
+        if (!remote&&event.error === "no-speech" && this.state !== "finishing") return;
+        this.cancel(remote?"Groq Whisper session ended after a microphone or transcription error. No fallback.":"Local listening ended because of a microphone or recognition error. No online fallback.");
       };
       r.onend = () => {
         if (token !== this.generation || this.recognition !== r) return;
         clearTimeout(this.startTimer); this.release();
         if (this.state === "finishing") return this.finish();
+        if(remote)return this.cancel("Groq Whisper session ended. Start a new approved session to continue.");
         // The browser may close a continuous recognizer after a pause. Re-check local support and
         // re-arm only within the same explicitly started, visible, bounded session.
         this.report("checking", "Microphone paused · reconnecting…", this.handsfree?this.utterance:this.finalText);
         this.rearmTimer = setTimeout(() => { void this.arm(token); }, this.rearmMs);
       };
-      this.report("checking","Waiting for browser microphone access…",this.handsfree?this.utterance:this.finalText);
+      this.report("checking",remote?"Groq Whisper approved · waiting for browser microphone access…":"Waiting for browser microphone access…",this.handsfree?this.utterance:this.finalText);
       this.startTimer=setTimeout(()=>{if(token===this.generation&&this.recognition===r)this.cancel("Microphone did not start. Check browser permission and language support.");},10000);
       r.start();
     } catch {
-      if (token === this.generation) this.cancel("Could not start continuous on-device listening. No online fallback.");
+      if (token === this.generation) this.cancel(this.remote?"Could not start approved Groq Whisper session. No fallback.":"Could not start continuous on-device listening. No online fallback.");
     }
   }
   stop(reason = "Listening session stopped.") {
