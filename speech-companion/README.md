@@ -1,0 +1,14 @@
+# Hush local speech companion (optional)
+
+The lightweight browser extension stays model-free until the owner opts into local speech. This companion receives only 16 kHz mono signed 16-bit PCM while the owner's listening session is on, then transcribes in memory using a quantized local Whisper Base model. It does not open a microphone, contact a provider, log clips or persist recordings; the extension owns microphone access. Never use this companion from a public page. Stop, cancel or Silent clears the session and pending results; no automatic fallback.
+
+Install on the user's computer only if they choose this route. Python 3.11+; from PyPI install `pywhispercpp==1.5.3`, `numpy`, `psutil` into a virtual environment. Download a Whisper Base EN GGML model (quantized q5_1 optional) from the whisper.cpp model repository, version-pin and verify the download. The development fixture used GGML base.en q5_1, SHA-256 `4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f`, 59,721,011 bytes. No model weight or key is packaged here.
+
+1. Open the extension management page and copy the actual Hush extension ID. For Firefox find its internal moz-extension UUID. Do not guess.
+2. Start the local service: `python speech_server.py --extension-origin chrome-extension://<actual extension ID> --model <local GGML model path>`. This binds only 127.0.0.1:8878, defaults to a 60-minute lifetime and a 500 MiB free-memory floor. It stops at critically low memory. Use the model path as an argument; no download or model install happens automatically.
+3. Choose the local speech companion option in Hush Settings and enter the pairing code printed by the service, granting only the loopback permission if requested. Never send the pairing code through chat. The code changes each launch and is not exposed by the HTTP status endpoint. Start listening deliberately and speak the wake word plus a task. Review the recognized task before applying any edit.
+4. Stop or enable Silent to close the microphone. Shut the companion down with Ctrl+C; nothing persists except the optional installed model/runtime.
+
+Protocol: exact pinned Origin and Host for every request; preflight replies only for that origin. X-Hush-Pairing authenticates each request. GET /stt/status; POST /stt/start; POST /stt/chunk with X-Hush-Session, X-Hush-Sequence and 4,096 samples (8,192 bytes), Content-Type application/octet-stream; POST /stt/abort or /stt/stop for that session. Returns exact model text, no correction of names/values, and activity status. Speech segmentation ends after about 512 ms of quiet; commands are dispatched by the extension only after final transcripts. Model output can be wrong; no claim of universal accuracy.
+
+Run `python -m unittest -v test_speech_server.py` from this folder for isolated protocol tests using fake transcription, no microphone or provider. Physical microphone/browser acceptance is a separate release gate.
