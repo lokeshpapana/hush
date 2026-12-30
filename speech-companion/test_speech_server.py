@@ -1,5 +1,5 @@
 import json,threading,time,unittest,urllib.request,urllib.error,struct
-from speech_server import Engine,make_server,PACKET_MAX
+from speech_server import Engine,make_server,PACKET_MAX,LowConfidence
 O="chrome-extension://"+'a'*32;P="fixture-pair-code"
 class Suite(unittest.TestCase):
  def setUp(self):
@@ -50,6 +50,17 @@ class Suite(unittest.TestCase):
    code,d,_=self.req("/stt/chunk",p,{"X-Hush-Session":sid,"X-Hush-Sequence":str(seq),"Content-Type":"application/octet-stream"});seq+=1
    self.assertEqual(code,200,d);self.assertFalse(d["final"]);time.sleep(.02)
   self.assertTrue(self.engine.active)
+ def test_low_confidence_is_nonfatal(self):
+  def bad(pcm,cancelled):raise LowConfidence("uncertain")
+  self.engine.transcribe=bad
+  sid=self.req("/stt/start",b"")[1]["session"];seq=0;warnings=[]
+  voiced=struct.pack("<h",1400)*(PACKET_MAX//2)
+  for n in range(3):
+   for p in [voiced]*3+[bytes(PACKET_MAX)]*6:
+    code,d,_=self.req("/stt/chunk",p,{"X-Hush-Session":sid,"X-Hush-Sequence":str(seq),"Content-Type":"application/octet-stream"});seq+=1
+    self.assertEqual(code,200,d);self.assertFalse(d["final"]);time.sleep(.02)
+    if d.get("warning"):warnings.append(d["warning"])
+  self.assertEqual(len(warnings),3);self.assertTrue(self.engine.active)
  def test_decoder_recovery(self):
   attempts=[]
   def transcribe(pcm,cancelled):

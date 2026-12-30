@@ -29,7 +29,7 @@ runtime and API keys are not bundled. Installing or downloading a model is
 a separate owner choice. The local pairing code stays in memory and is
 not sent to a provider. The current Whisper Base companion supports final
 utterances; an explicitly installed streaming model may provide genuine
-interim text, if supported. Interim text is not executable.
+interim text, if supported. Interim text is not executable. The local Silero speech-activity filter and browser noise suppression reduce some background activity; they are not speaker identification and cannot reliably isolate one person's voice from other speakers.
 
 The optional host grant is for `http://127.0.0.1/*`; Chromium host match
 patterns do not restrict a port. Hush's speech code and extension connect
