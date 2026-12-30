@@ -4,6 +4,29 @@
 
 Hush Lite is a privacy-first browser assistant for reviewed form edits, draft replies, page artifacts, summaries and explanations. Offline Tasks use cached SmolLM2 weights; optional shared-provider Tasks use an explicitly approved existing AutoML provider without loading local weights. The legacy Suggestions engine remains separate.
 
+## 1.1 Store-next review candidate (not published)
+
+The 1.1 review edition recommends an optional paired local speech model
+companion. Typed fill, scroll/guide and export tasks still use deterministic
+browser logic without a model, API key, account or purchase. The extension
+does not bundle model weights or a Python runtime. Follow the [local speech
+companion setup](speech-companion/README.md) to install the model and launch
+it on this computer, pinned to the actual extension ID. Use the current
+pairing code only in the visible Hush setup panel, grant the optional
+localhost permission if requested, then start listening explicitly. Stop
+or Silent discards unfinished speech. Audio stays on this computer; no
+recordings are persisted. The paired model's verified engine name is shown.
+Legacy browser-local speech is an explicitly selected alternate, never an
+automatic fallback. Genuine partial transcripts are displayed only if the
+installed model supplies them; the current Whisper Base path provides
+confirmed final utterances. No claim of live streaming support before
+separate browser/model acceptance.
+
+Run `cd extension && npm run test:tasks && node scripts/test-local-whisper.mjs && node scripts/benchmark-normal-task-planner.mjs` for synthetic tests
+and a deterministic planner microbenchmark (not end-to-end UI latency).
+See [candidate privacy notice](store-assets/PRIVACY_1_1.md) and [listing
+draft](store-assets/EDGE_LISTING_1_1.md). Version 1.0 remains unchanged.
+
 ## Action-first prototype (Full and Lite)
 
 The extension now opens in **Tasks** mode. Give one request and get a reviewed page edit or an actual file download, not just a chat answer. The original **Suggestions** mode is still available.

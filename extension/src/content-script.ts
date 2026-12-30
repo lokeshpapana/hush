@@ -5,9 +5,31 @@
 // ═══════════════════════════════════════════════════════════
 
 import type { PageContext, FormField, Form, ChatMessage } from "./lib/types";
-import { registerTaskHandlers } from "./task/dom";
+import { registerTaskHandlers, visibleForGuide } from "./task/dom";
+import { registerGuideHandlers } from "./guide/dom";
 
+const LEGACY_BLOCKED = /(?:password|passcode|verification.?code|otp\b|pin\b|security.?code|token|secret|api.?key|credit.?card|debit.?card|cvv|cvc|bank|account.?number|aadhaar|ssn\b|social.?security|date.?of.?birth|dob\b|e.?mail|phone|mobile|address|postal|zip.?code|passport|username|user.?name|full.?name|first.?name|last.?name|legal.?name|salary|login)/i;
+const LEGACY_ACTION_BLOCKED = /\b(?:send|submit|pay|buy|purchase|delete|remove|authorize|approve|sign.?in|log.?in|publish|register|accept)\b/i;
+function credentialPage() {
+  return [...document.querySelectorAll<HTMLInputElement>("input")].some(el=>visibleForGuide(el) &&
+    (el.type==="password" || /(?:one-time-code|password)/i.test(el.autocomplete) ||
+     /(?:password|passcode|verification.?code|one.?time.?code|otp\b)/i.test([el.id,el.name,findLabel(el)].join(" "))));
+}
+let reviewedLegacy: {href:string; targets:Map<string,{element:HTMLElement; before:string|null}>} | null = null;
+function legacyTarget(id: string): HTMLElement|null {
+  if (!id || id.length>200) return null;
+  const ids = [...document.querySelectorAll<HTMLElement>("[id]")].filter(el=>el.id===id);
+  if (ids.length===1) return ids[0];
+  if (ids.length>1) return null;
+  const names = [...document.getElementsByName(id)].filter((el):el is HTMLElement=>el instanceof HTMLElement);
+  return names.length===1?names[0]:null;
+}
+function legacyValue(el:HTMLElement):string|null{
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.value:null;
+}
 export function extractPageContext(isLocal = false): PageContext {
+  reviewedLegacy=null;
+  if (credentialPage()) throw new Error("This page contains a credential or verification field. Continue manually.");
   const ctx: PageContext = {
     url: window.location.href,
     title: document.title,
@@ -38,30 +60,52 @@ export function extractPageContext(isLocal = false): PageContext {
     ctx.visibleText = extractCodeText();
   }
 
+  const targets = new Map<string,{element:HTMLElement;before:string|null}>();
+  for(const f of ctx.forms.flatMap(form=>form.fields)){
+    const el=legacyTarget(f.id);
+    if(el && !isIgnored(el) && !targets.has(f.id))targets.set(f.id,{element:el,before:legacyValue(el)});
+  }
+  reviewedLegacy={href:location.href,targets};
   return ctx;
 }
 
 export function autoFillForm(suggestions: { fieldId: string; value: string | number }[]): { filled: number; errors: string[] } {
   let filled = 0;
   const errors: string[] = [];
+  const reviewed=reviewedLegacy;
+  reviewedLegacy=null;
+  if(!reviewed || reviewed.href!==location.href || credentialPage() ||
+     !Array.isArray(suggestions) || suggestions.length>20 || document.visibilityState!=="visible") {
+    return {filled:0, errors:["The reviewed page is unavailable or contains a credential field. Continue manually."]};
+  }
+  const seen=new Set<string>();
   for (const s of suggestions) {
     try {
-      const el = document.getElementById(s.fieldId) || document.querySelector(`[name="${s.fieldId}"]`);
-      if (!el) { errors.push(`Field not found: ${s.fieldId}`); continue; }
+      if(!s || typeof s.fieldId!=="string" || seen.has(s.fieldId) || (typeof s.value!=="string" && typeof s.value!=="number")) {errors.push("Invalid or duplicate suggestion.");continue;}
+      seen.add(s.fieldId);
+      const target=reviewed.targets.get(s.fieldId);
+      const el=legacyTarget(s.fieldId);
+      if(!target || !el || el!==target.element || location.href!==reviewed.href || isIgnored(el) || target.before!==legacyValue(el)) {
+        errors.push("A reviewed field changed or is sensitive. No edit made to that field.");continue;
+      }
+      const value=String(s.value);
+      if(Array.from(value).length>2000) {errors.push("Suggestion exceeds the value limit.");continue;}
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-        el.value = String(s.value);
+        if(el instanceof HTMLInputElement && !["text","number"].includes(el.type)) {errors.push("This field type requires manual input.");continue;}
+        if(el.maxLength>=0 && value.length>el.maxLength) {errors.push("Value exceeds this field's limit.");continue;}
+        el.value=value;
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
-        filled++;
+        if(legacyValue(el)===value)filled++;else errors.push("Site did not retain the suggestion.");
       } else if (el instanceof HTMLSelectElement) {
-        el.value = String(s.value);
+        if(![...el.options].some(o=>o.value===value&&!o.disabled)) {errors.push("No matching enabled option.");continue;}
+        el.value=value;
         el.dispatchEvent(new Event("change", { bubbles: true }));
-        filled++;
+        if(legacyValue(el)===value)filled++;else errors.push("Site did not retain the selection.");
       } else if (isRatingWidget(el)) {
-        clickRating(el, Number(s.value));
-        filled++;
+        if(clickRating(el, Number(s.value)))filled++;else errors.push("Rating selection was unsupported or unverified.");
       }
-    } catch (e) { errors.push(`Error filling ${s.fieldId}: ${e}`); }
+    } catch { errors.push("An edit could not be verified."); }
   }
   return { filled, errors };
 }
@@ -95,7 +139,7 @@ function extractForm(container: HTMLElement): Form {
   });
 
   container.querySelectorAll("select").forEach((el) => {
-    if (el instanceof HTMLSelectElement) {
+    if (el instanceof HTMLSelectElement && !isIgnored(el)) {
       fields.push({ type: "select", label: findLabel(el), name: el.name || el.id, options: Array.from(el.options).map(o => o.text), required: el.required, id: el.id || el.name || `hush_field_${fields.length}` });
     }
   });
@@ -162,7 +206,7 @@ function extractPageSignals(): PageContext["pageSignals"] {
 
 function findLabel(element: HTMLElement): string {
   const aria = element.getAttribute("aria-label"); if (aria) return aria;
-  if (element.id) { const lbl = document.querySelector(`label[for="${element.id}"]`); if (lbl) return lbl.textContent?.trim() || ""; }
+  if (element.id) { const lbl = [...document.querySelectorAll<HTMLLabelElement>("label[for]")].find(x=>x.htmlFor===element.id); if (lbl) return lbl.textContent?.trim() || ""; }
   const parent = element.closest(".form-group, .field, .question, .form-field, .input-group");
   if (parent) { const lblInParent = parent.querySelector("label, .label, .question-text"); if (lblInParent) return lblInParent.textContent?.trim() || ""; }
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
@@ -193,22 +237,44 @@ function isRatingWidget(el: HTMLElement): boolean {
   return !!(el.closest('[class*="rating"]') || el.closest('[class*="star"]') || el.closest('[role="radiogroup"]'));
 }
 
-function clickRating(container: HTMLElement, rating: number): void {
-  const options = container.querySelectorAll('input[type="radio"], .star, [class*="star-"], li, button');
-  const target = options[rating - 1];
-  if (target instanceof HTMLElement) target.click();
+function clickRating(container: HTMLElement, rating: number): boolean {
+  if(!Number.isInteger(rating)||rating<1||rating>10)return false;
+  const options = container.querySelectorAll('input[type="radio"], button[type="button"][aria-pressed]');
+  const target=options[rating-1];
+  if(!(target instanceof HTMLElement)||isIgnored(target)||LEGACY_ACTION_BLOCKED.test(findLabel(target)+" "+(target.textContent||"")))return false;
+  target.click();
+  return target instanceof HTMLInputElement ? target.checked : target.getAttribute("aria-pressed")==="true";
 }
 
 function isIgnored(el: HTMLElement): boolean {
-  if (el instanceof HTMLInputElement && ["password", "hidden", "submit", "button"].includes(el.type)) return true;
-  if (el.closest('[style*="display: none"], [hidden], [aria-hidden="true"]')) return true;
-  return false;
+  if(!visibleForGuide(el)||el.closest("[aria-disabled='true'],[aria-readonly='true']"))return true;
+  if (el instanceof HTMLInputElement && (!["text","number","radio"].includes(el.type) || el.disabled || el.readOnly)) return true;
+  if ((el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) && el.disabled) return true;
+  if (el instanceof HTMLTextAreaElement && el.readOnly) return true;
+  if (el instanceof HTMLButtonElement && (el.type!=="button"||el.disabled))return true;
+  const desc=[findLabel(el),el.id,el.getAttribute("name"),el.getAttribute("placeholder"),el.getAttribute("autocomplete")].join(" ");
+  return LEGACY_BLOCKED.test(desc)||/\b(?:cc-|one-time-code|current-password|new-password)\b/i.test(desc);
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message.type === "HUSH_EXTRACT") { sendResponse({ ok: true, context: extractPageContext() }); return true; }
-  if (message.type === "HUSH_AUTOFILL") { sendResponse({ ok: true, ...autoFillForm(message.suggestions) }); return true; }
+const legacyGuard=globalThis as typeof globalThis & {__hushLegacyInstalled?:boolean};
+if(!legacyGuard.__hushLegacyInstalled){
+legacyGuard.__hushLegacyInstalled=true;
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if(sender.id!==chrome.runtime.id || !message)return false;
+  if (message.type === "HUSH_EXTRACT") {
+    try { sendResponse({ ok: true, context: extractPageContext() }); }
+    catch {sendResponse({ok:false,error:"Credential screen or restricted page. Continue manually."});}
+    return false;
+  }
+  if (message.type === "HUSH_AUTOFILL") {
+    const result=autoFillForm(message.suggestions);
+    sendResponse({ok:result.filled>0 && result.errors.length===0,...result,error:result.errors.join(" ").slice(0,220)});
+    return false;
+  }
+  return false;
 });
+}
 
 // Action-first task handling is separate from legacy suggestions.
 registerTaskHandlers();
+registerGuideHandlers();

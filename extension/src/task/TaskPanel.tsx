@@ -1,8 +1,13 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import {guardPanelTab,scopedSendMessage,scopedExecuteScript,capturePanelVersion,guardPanelVersion} from "../panel/target";
+import { useEffect, useRef, useState, type MutableRefObject, type FormEvent, type ReactNode } from "react";
 import { planTask, resolveAssignments } from "./planner";
-import { inspectEngine, generateText, providerLabel, type EngineDescriptor, type ResultMethod } from "./model";
+import { GuidePanel } from "../guide/GuidePanel";
+import { inspectEngine, generateText, providerLabel, resolveProviderRoutes, type EngineDescriptor, type ResultMethod } from "./model";
 import type { ActionKind, ExportReceipt, Mutation, Receipt, Snapshot } from "./types";
 import "./task.css";
+import { SpeakControl } from "./SpeakControl";
+import { VoiceControl } from "./VoiceControl";
+import { SilentChat } from "./SilentChat";
 
 // Firefox exposes its promise-based API as browser; Chromium uses chrome.
 const actionsApi = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
@@ -14,28 +19,33 @@ type Pending =
   | { kind: "tables"; page: BoundPage }
   | { kind: "provider"; page: BoundPage; engine: EngineDescriptor; request: Generation; source: string }
   | { kind: "generated"; page: BoundPage; text: string; mode: ActionKind; model: string; method: ResultMethod; timingMs: number; engine: EngineDescriptor };
-type UndoRef = { tabId: number; undoId: string };
+export type UndoRef = { tabId: number; undoId: string };
+type QueuedVoice = {id:number;request:string;tabId:number;url:string|null};
 type Entry = { who: "You" | "Hush"; text: string };
 
-async function activeTab(): Promise<number> {
-  const [tab] = await actionsApi.tabs.query({ active: true, currentWindow: true });
-  if (typeof tab?.id !== "number") throw new Error("No active browser tab.");
-  return tab.id;
+async function activeTabInfo():Promise<{tabId:number;url:string|null}> {
+  const [tab] = await actionsApi.tabs.query({active:true,currentWindow:true});
+  guardPanelTab(tab);
+  if(typeof tab?.id!=="number")throw Error("No active browser tab.");
+  return {tabId:tab.id,url:typeof tab.url==="string"?tab.url:null};
 }
+async function activeTab(): Promise<number> {return (await activeTabInfo()).tabId;}
 
-async function scanPage(): Promise<BoundPage> {
-  const tabId = await activeTab();
+async function scanPage(assertLive:()=>void): Promise<BoundPage> {
+  assertLive();const tabId = await activeTab();assertLive();
   let reply: { ok: boolean; snapshot?: Snapshot; error?: string } | undefined;
-  try { reply = await actionsApi.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" }); } catch { /* inject once */ }
+  try { reply = await scopedSendMessage(actionsApi, tabId, { type: "HUSH_TASK_SCAN" }); } catch { /* inject once */ }
+  assertLive();
   if (!reply?.ok) {
     try {
-      await actionsApi.scripting.executeScript({ target: { tabId }, files: ["src/content-script.js"] });
-      reply = await actionsApi.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" });
+      await scopedExecuteScript(actionsApi,tabId,["src/content-script.js"]);
+      assertLive();reply = await scopedSendMessage(actionsApi, tabId, { type: "HUSH_TASK_SCAN" });
     } catch { throw new Error("Hush cannot read this browser page. Open a regular webpage and retry."); }
   }
+  assertLive();
   if (!reply?.ok || !reply.snapshot) throw new Error(reply?.error || "Could not scan the active page.");
   if (await activeTab() !== tabId) throw new Error("Active tab changed during scan. Retry.");
-  return { tabId, snapshot: reply.snapshot };
+  assertLive();return { tabId, snapshot: reply.snapshot };
 }
 
 function safeName(title: string, suffix: string): string {
@@ -52,15 +62,33 @@ function download(text: string, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function TaskPanel() {
+export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange, compactBar, onProfileFill }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void; compactBar?: (setText: (text:string)=>void, disabled:boolean, expanded:boolean, toggle:()=>void,enqueue:(text:string)=>void,clearQueue:()=>void)=>ReactNode; onProfileFill?:()=>void } = {}) {
   const [command, setCommand] = useState("");
+  const [expanded,setExpanded]=useState(false);
+  const compact=!!compactBar;
   const [busy, setBusy] = useState(false);
+  const operationLock=useRef(false);
+  const mounted=useRef(true);
+  const runScope=useRef<{controller:AbortController;panelVersion:number}|null>(null);
+  function assertRunLive(){
+    const scope=runScope.current;
+    if(!mounted.current||!scope||scope.controller.signal.aborted)throw Error("Task cancelled because its panel ended.");
+    guardPanelVersion(scope.panelVersion);
+  }
+  function runIsLive(){try{assertRunLive();return true;}catch{return false;}}
+  const [voiceQueue,setVoiceQueue]=useState<QueuedVoice[]>([]);
+  const [queueInfo,setQueueInfo]=useState("");
+  const queueEpoch=useRef(0),queueSequence=useRef(0);
+  const queueChain=useRef<Promise<void>>(Promise.resolve());
+  const queueCount=useRef(0);
   const [pending, setPending] = useState<Pending | null>(null);
   const [target, setTarget] = useState("");
   const [pairingCode, setPairingCode] = useState("");
   const [tableId, setTableId] = useState("");
-  const [lastUndo, setLastUndo] = useState<UndoRef | null>(null);
-  const [notice, setNotice] = useState("Tell Hush what to do on this page.");
+  const [lastUndo, setUndoState] = useState<UndoRef | null>(() => undoBridge?.current ?? null);
+  function setLastUndo(value: UndoRef | null) { if (undoBridge) undoBridge.current = value; setUndoState(value); }
+  const [activeRequest,setActiveRequest]=useState("");
+  const [notice, setNotice] = useState(compact ? "" : "Tell Hush what to do on this page.");
   const [error, setError] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [lastExport, setLastExport] = useState<{ name: string; detail: string } | null>(null);
@@ -72,14 +100,49 @@ export function TaskPanel() {
     setNotice(text); setError(failed); log("Hush", text);
   }
   function resetTask() { setPending(null); setTarget(""); setTableId(""); }
+  function clearVoiceQueue(){
+    queueEpoch.current++;queueCount.current=0;setVoiceQueue([]);setQueueInfo("");
+  }
+  function enqueueVoice(raw:string){
+    const request=raw.trim();
+    if(!request||Array.from(request).length>2000)return;
+    const plan=planTask(request);
+    if(plan.kind==="control"){
+      setQueueInfo("Use the visible review controls to approve, undo or save. Voice cannot confirm a pending action.");
+      return;
+    }
+    if(queueCount.current>=6){setQueueInfo("Queue full. Finish or clear waiting tasks.");return;}
+    queueCount.current++;
+    const epoch=queueEpoch.current, id=++queueSequence.current;
+    queueChain.current=queueChain.current.then(async()=>{
+      try{
+        const page=await activeTabInfo();
+        if(epoch!==queueEpoch.current)return;
+        setVoiceQueue(old=>[...old,{id,request,...page}]);setQueueInfo("");
+      }catch{if(epoch===queueEpoch.current){queueCount.current--;setQueueInfo("No browser page attached. Try again.");}}
+    });
+  }
+  // Start the next command once the previous one has a confirmed completion or has been dismissed.
+  // A pending review blocks dispatch; the microphone and queue can remain active.
+  useEffect(()=>{
+    if(!compact||busy||pending||operationLock.current||!voiceQueue.length)return;
+    const next=voiceQueue[0];queueCount.current=Math.max(0,queueCount.current-1);
+    setVoiceQueue(old=>old.filter(v=>v.id!==next.id));
+    run(next.request,next);
+    // run synchronously takes the operation lock before its first await.
+  },[compact,busy,pending,voiceQueue]);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;runScope.current?.controller.abort();queueEpoch.current++;queueCount.current=0;};},[]);
 
   async function ensureTab(tabId: number) {
+    assertRunLive();
     if (await activeTab() !== tabId) throw new Error("The reviewed tab is no longer active. Return to it and retry.");
+    assertRunLive();
   }
 
   async function exportOne(page: BoundPage, selected: string) {
     await ensureTab(page.tabId);
-    const receipt: ExportReceipt = await actionsApi.tabs.sendMessage(page.tabId, { type: "HUSH_TASK_EXPORT", snapshotId: page.snapshot.id, tableId: selected });
+    const receipt: ExportReceipt = await scopedSendMessage(actionsApi, page.tabId, { type: "HUSH_TASK_EXPORT", snapshotId: page.snapshot.id, tableId: selected });
+    assertRunLive();
     if (!receipt?.ok || !receipt.text) throw new Error(receipt?.error || "Table export failed.");
     await ensureTab(page.tabId);
     const name = safeName(page.snapshot.title, selected + ".csv");
@@ -93,14 +156,14 @@ export function TaskPanel() {
     await ensureTab(pending.page.tabId);
     const name = safeName(pending.page.snapshot.title, pending.mode + ".txt");
     download(pending.text, name, "text/plain;charset=utf-8");
-    const detail = `${pending.text.length} characters. Check browser Downloads.`;
+    const detail = `${Array.from(pending.text).length} characters. Check browser Downloads.`;
     setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`);
   }
 
   async function copyGenerated() {
     if (!pending || pending.kind !== "generated") throw new Error("No generated text to copy.");
-    await navigator.clipboard.writeText(pending.text);
-    report(`Copied ${pending.text.length} characters to clipboard.`);
+    assertRunLive();await navigator.clipboard.writeText(pending.text);assertRunLive();
+    report(`Copied ${Array.from(pending.text).length} characters to clipboard.`);
   }
 
   async function applyPending() {
@@ -113,9 +176,10 @@ export function TaskPanel() {
       mutations = [{ fieldId: target, value: pending.text }];
     }
     await ensureTab(pending.page.tabId);
-    const result: Receipt = await actionsApi.tabs.sendMessage(pending.page.tabId, {
+    const result: Receipt = await scopedSendMessage(actionsApi, pending.page.tabId, {
       type: "HUSH_TASK_APPLY", snapshotId: pending.page.snapshot.id, mutations,
     });
+    assertRunLive();
     if (!result?.ok || result.applied < 1 || !result.undoId) throw new Error(result?.error || "No verified field changes.");
     setLastUndo({ tabId: pending.page.tabId, undoId: result.undoId });
     resetTask(); report(`Applied and verified ${result.applied} field${result.applied === 1 ? "" : "s"}. Hush did not click Submit or Send. Undo is available.`);
@@ -124,24 +188,32 @@ export function TaskPanel() {
   async function undoLast() {
     if (!lastUndo) throw new Error("No current edit to undo.");
     await ensureTab(lastUndo.tabId);
-    const result: Receipt = await actionsApi.tabs.sendMessage(lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
-    if (!result?.ok) throw new Error(result?.error || "Undo failed; inspect the page.");
+    const result: Receipt = await scopedSendMessage(actionsApi, lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
+    assertRunLive();
+    if (!result?.ok) { setLastUndo(null); throw new Error(result?.error || "Undo failed; inspect the page."); }
     setLastUndo(null); resetTask(); report(`Restored and verified ${result.applied} field${result.applied === 1 ? "" : "s"}.`);
   }
 
   async function perform(action: () => void | Promise<void>) {
-    if (busy) return;
-    setBusy(true); setError(false);
-    try { await action(); }
-    catch (e) { report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
-    finally { setBusy(false); }
+    if (operationLock.current||!mounted.current) return;
+    runScope.current={controller:new AbortController(),panelVersion:capturePanelVersion()};
+    operationLock.current=true;setBusy(true); onBusyChange?.(true); setError(false); setNotice("Working on your reviewed task…");
+    try { assertRunLive();await action(); }
+    catch (e) { if(runIsLive())report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
+    finally { const live=runIsLive();runScope.current=null;operationLock.current=false;if(live){setBusy(false);onBusyChange?.(false);} }
   }
 
-  function run(raw: string) {
-    if (busy) return;
+  function run(raw: string, queued?:QueuedVoice) {
+    if (operationLock.current) return;
     const request = raw.trim();
-    log("You", request); setCommand("");
+    const profileCommand=!!onProfileFill&&/^(?:fill my (?:profile|details)|fill (?:saved )?details|use my (?:profile|details)|autofill (?:this|the) form|fill(?: (?:this|the))?(?: (?:form|page))? (?:from|with)(?: my)? (?:saved )?(?:profile|details))$/i.test(request);
+    setActiveRequest(request); log("You", request); setCommand(""); if(compact)setExpanded(false);
     void perform(async () => {
+      if(queued){
+        const now=await activeTabInfo();assertRunLive();
+        if(now.tabId!==queued.tabId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed since the voice command. Waiting queue cleared; repeat the task on the correct page.");}
+      }
+      if(profileCommand){clearVoiceQueue();onProfileFill?.();return;}
       const plan = planTask(request);
       if (plan.kind === "control") {
         if (plan.name === "apply") return applyPending();
@@ -156,7 +228,8 @@ export function TaskPanel() {
       resetTask(); setLastExport(null);
       if (plan.kind === "unknown") throw new Error(plan.reason);
       setNotice("Reading the active page…");
-      const page = await scanPage();
+      const page = await scanPage(assertRunLive);assertRunLive();
+      if(queued){const now=await activeTabInfo();assertRunLive();if(page.tabId!==queued.tabId||now.tabId!==queued.tabId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed before task execution. Waiting queue cleared.");}}
       if (plan.kind === "fill") {
         const result = resolveAssignments(page.snapshot, plan.assignments);
         if (result.error) throw new Error(result.error + (page.snapshot.fields.length ? " Available fields: " + page.snapshot.fields.map(f => f.label).join(", ").slice(0, 250) : " No eligible text fields."));
@@ -179,37 +252,39 @@ export function TaskPanel() {
         const name = safeName(page.snapshot.title, "text.txt");
         await ensureTab(page.tabId);
         download(source, name, "text/plain;charset=utf-8");
-        const detail = `${source.length} characters${source.length >= 5999 ? " (bounded source; more may exist)" : ""}. Check browser Downloads.`;
+        const detail = `${Array.from(source).length} characters${Array.from(source).length >= 5999 ? " (bounded source; more may exist)" : ""}. Check browser Downloads.`;
         setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`); return;
       }
       if ((plan.mode === "summary" || plan.mode === "explain") && !source.trim()) throw new Error("No visible page text to use.");
       const generation = { mode: plan.mode, instruction: plan.instruction, saveRequested: plan.saveRequested };
       setNotice("Checking the Action Engine destination without sending task or page text.");
-      const engine = await inspectEngine();
+      const engine = await inspectEngine();assertRunLive();
       if (engine.requiresConsent) {
         setPending({ kind: "provider", page, engine, request: generation, source });
-        report(`Approval required for ${providerLabel(engine.provider)}. No task or page text sent to the provider.`);
+        report(`Approval required for ${engine.routes ? "the provider group" : providerLabel(engine.provider)}. No task or page text sent to the provider.`);
         return;
       }
       await completeGeneration(page, generation, source, engine);
     });
   }
 
-  async function completeGeneration(page: BoundPage, request: Generation, source: string, engine: EngineDescriptor, approval?: { confirmed: true; includePageContext: boolean; pairingCode: string }) {
+  async function completeGeneration(page: BoundPage, request: Generation, source: string, engine: EngineDescriptor, approval?: { confirmed: true; includePageContext: boolean; pairingCode: string; routeReviewed?: true }) {
     await ensureTab(page.tabId);
-    setNotice(engine.mode === "local" ? "Generating locally; no page data goes to a cloud provider." : `Generating via ${providerLabel(engine.provider)} using only the approved text.`);
-    const result = await generateText(engine, request.mode, request.instruction, source, approval);
+    setNotice(engine.mode === "local" ? "Generating locally; no page data goes to a cloud provider." : `Generating via ${engine.routes ? "the approved provider group" : providerLabel(engine.provider)} using only the approved text.`);
+    const result = await generateText(engine, request.mode, request.instruction, source, approval, {assertLive:assertRunLive,signal:runScope.current!.controller.signal});
+    assertRunLive();
     if (request.mode === "draft_reply" || request.mode === "draft_text") {
       const matches = page.snapshot.fields.filter(f => /\b(message|reply|comment|feedback|response|description)\b/i.test(f.label));
       if (matches.length === 1) setTarget(matches[0].id);
     }
     setPending({ kind: "generated", page, text: result.text, mode: request.mode, model: result.model, method: result.method, timingMs: result.timingMs, engine: result.engine });
     const locationLabel = result.engine.mode === "local" ? "locally" : `via ${providerLabel(result.engine.provider)}`;
+    if (result.attemptedProviders && result.attemptedProviders.length > 1) report(`Approved fallback route attempted: ${result.attemptedProviders.map(r => providerLabel(r.provider)).join(" → ")}; result from ${providerLabel(result.engine.provider)}.`);
     if (request.saveRequested) {
       await ensureTab(page.tabId);
       const name = safeName(page.snapshot.title, request.mode + ".txt");
       download(result.text, name, "text/plain;charset=utf-8");
-      const detail = `${result.text.length} characters prepared ${locationLabel}${result.method === "extractive_fallback" ? " (source extract; model draft not grounded)" : ""}. Review file accuracy; check browser Downloads.`;
+      const detail = `${Array.from(result.text).length} characters prepared ${locationLabel}${result.method === "extractive_fallback" ? " (source extract; model draft not grounded)" : ""}. Review file accuracy; check browser Downloads.`;
       setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`);
     } else {
       const prefix = result.engine.mode === "local" ? "Local" : providerLabel(result.engine.provider);
@@ -226,29 +301,44 @@ export function TaskPanel() {
     const code = pairingCode.trim();
     if (!code) throw new Error("Enter the temporary code from the shared Action Engine terminal.");
     resetTask(); // one approval, one request; any retry requires review again
-    await completeGeneration(approved.page, approved.request, source, approved.engine, { confirmed: true, includePageContext, pairingCode: code });
+    await completeGeneration(approved.page, approved.request, source, approved.engine, { confirmed: true, includePageContext, pairingCode: code, ...(approved.engine.routes ? { routeReviewed: true as const } : {}) });
   }
 
   function submit(event: FormEvent) { event.preventDefault(); if (command.trim()) run(command); }
 
   const isDraft = pending?.kind === "generated" && (pending.mode === "draft_reply" || pending.mode === "draft_text");
   return (
-    <section className="hush-task-panel" aria-label="Hush tasks">
-      <header><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></header>
-      <form onSubmit={submit} className="hush-task-form">
-        <label htmlFor="hush-task-command">Task</label>
-        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3} maxLength={4000}
+    <section className={"hush-task-panel"+(compact?" hush-compact-tasks":"")} aria-label="Hush tasks">
+      {compact && compactBar?.(text=>{setCommand(text);setExpanded(true);},busy,expanded,()=>setExpanded(v=>!v),enqueueVoice,clearVoiceQueue)}
+      {compact&&(voiceQueue.length>0||queueInfo)&&<section className="hush-activity-glass" aria-label="Voice task queue">
+        <div className="hush-activity-header"><strong>{voiceQueue.length} waiting {voiceQueue.length===1?"task":"tasks"}</strong>{voiceQueue.length>0&&<button aria-label="Clear waiting tasks" onClick={clearVoiceQueue}>×</button>}</div>
+        {queueInfo&&<p role="status">{queueInfo}</p>}
+        {voiceQueue.length>0&&<><small>{pending?"Waiting for current review":"Tasks run one at a time"}</small><ol className="hush-waiting-list">{voiceQueue.map(v=><li key={v.id}>{v.request}</li>)}</ol></>}
+      </section>}
+      {!compact && <header>{friendly ? <><span className="hush-task-eyebrow">YOUR BROWSER WORKSPACE</span><h1>Let’s get things done.</h1><p>Start listening or type a task. You decide whether to hear a response.</p></> : <><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></>}</header>}
+      {(!compact || expanded) && <form onSubmit={submit} className="hush-task-form hush-command-form">
+        {!compact && friendly && commandAddon?.(setCommand, busy)}
+        <label htmlFor="hush-task-command">{friendly ? "Transcript / typed task" : "Task"}</label>
+        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={compact?1:3}
           placeholder="Fill Feedback with Clear and practical examples." disabled={busy}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (command.trim()) run(command); } }} />
+        {!compact && !friendly && commandAddon?.(setCommand, busy)}
         <button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : "Do task"}</button>
-      </form>
-      <div className="hush-task-chips" aria-label="Quick actions">
+      </form>}
+      {(!compact || expanded) && <div className="hush-task-chips" aria-label="Quick actions">
         <button onClick={() => run("Export table")} disabled={busy}>Export table</button>
         <button onClick={() => run("Summarize this page")} disabled={busy}>Summarize</button>
         <button onClick={() => run("Save page text")} disabled={busy}>Save text</button>
         <button onClick={() => setCommand("Draft a reply ")} disabled={busy}>Draft reply</button>
-      </div>
-      <p role={error ? "alert" : "status"} className={"hush-task-notice" + (error ? " hush-task-error" : "")}>{notice}</p>
+      </div>}
+      {compact&&(busy||notice||pending)&&<section aria-label="Task activity" className={"hush-activity-glass hush-action-activity"+(busy?" is-working":"")+(error?" is-error":"")}>
+        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{busy?"Working":error?"Needs attention":pending?"Waiting for your review":"Task update"}</strong>{!busy&&!pending&&<button aria-label="Dismiss status" onClick={()=>{setNotice("");setActiveRequest("");}}>×</button>}</div>
+        {activeRequest&&<div className="hush-activity-request">{activeRequest}</div>}
+        <p role={error?"alert":"status"}>{notice||"Working on your request…"}</p>
+        {!busy&&!pending&&notice&&responseAddon?.(notice,false)}
+      </section>}
+      {!compact&&(!friendly || notice) && <p role={error ? "alert" : "status"} className={"hush-task-notice" + (error ? " hush-task-error" : "")}>{notice}</p>}
+      {!compact&&friendly && notice && !busy && !pending && <button onClick={()=>setNotice("")}>Dismiss status</button>}
       {pending?.kind === "fill" && (
         <div className="hush-task-card">
           <h2>Review edits</h2><p>Review the exact replacement text. Hush never clicks Submit or Send, but a website may autosave or react to field edits.</p>
@@ -268,16 +358,16 @@ export function TaskPanel() {
       )}
       {pending?.kind === "provider" && (
         <div className="hush-task-card" aria-label="Provider approval">
-          <h2>Approve {providerLabel(pending.engine.provider)} for this task?</h2>
+          <h2>Approve {pending.engine.routes ? "the provider group" : providerLabel(pending.engine.provider)} for this task?</h2>
           <span className="hush-task-meta">{pending.engine.model} · {pending.engine.local ? "loopback provider" : "external provider (data leaves this PC)"}</span>
-          <p>Uses the existing AutoML provider configuration. No local model weights. One approved request; provider quotas/charges may apply. No automatic fallback.</p>
+          {pending.engine.routes ? <><p>Approve the task-specific routing order. Routine requests prefer the configured small Groq model, NVIDIA Lightning, then Cloudflare; research/planning prefers configured NVIDIA Super. Approve every listed destination. Only temporary network errors or rate limits permit fallback. No paid routing or account upgrades; free-tier account/model setup must be independently verified by the operator.</p><ol>{resolveProviderRoutes(pending.engine.routes, pending.request.instruction).map(r => <li key={r.provider}>{providerLabel(r.provider)} · {r.model}</li>)}</ol></> : <p>Uses the existing AutoML provider configuration. No local model weights. One approved request; provider quotas/charges may apply. No automatic fallback.</p>}
           <label htmlFor="hush-pairing-code">Temporary local pairing code (from engine terminal)</label>
           <input id="hush-pairing-code" type="password" value={pairingCode} onChange={e => setPairingCode(e.target.value)} maxLength={128} autoComplete="off" spellCheck={false} placeholder="Pairing code" disabled={busy} className="hush-task-pairing" />
           <p>The code is used only to pair this popup with the local engine and stays in popup memory.</p>
           <strong>Exact task text to send</strong><pre className="hush-task-output">{pending.request.instruction}</pre>
           <strong>Optional page text to send</strong>
           <pre className="hush-task-output">{pending.source || "(no visible page text)"}</pre>
-          <p>Only choose page text if you are comfortable sharing the preview with {providerLabel(pending.engine.provider)}. Passwords or confidential visible information may still be present on a page; it is not guaranteed redacted.</p>
+          <p>Only choose page text if you are comfortable sharing the preview with {pending.engine.routes ? "every destination listed above" : providerLabel(pending.engine.provider)}. Passwords or confidential visible information may still be present on a page; it is not guaranteed redacted.</p>
           <button disabled={busy || !pairingCode.trim() || pending.request.mode === "summary" || pending.request.mode === "explain"} onClick={() => void perform(() => approveProvider(false))}>Approve task only (no page text)</button>
           <button className="hush-task-primary" disabled={busy || !pairingCode.trim() || !pending.source.trim()} onClick={() => void perform(() => approveProvider(true))}>Approve task + page text</button>
           <button disabled={busy} onClick={() => { resetTask(); report("Approval cancelled. No task or page text sent to the provider."); }}>Cancel provider request</button>
@@ -289,6 +379,8 @@ export function TaskPanel() {
           <p>Source: {pending.page.snapshot.title || "reviewed page"}</p>
           <span className="hush-task-meta">{providerLabel(pending.engine.provider)} · {pending.model} · {pending.timingMs} ms · {pending.method === "extractive_fallback" ? "Source extract fallback" : pending.method.endsWith("extractive") ? "Model-selected source sentences" : pending.engine.mode === "local" ? "Local model draft" : "Approved provider draft"}</span>
           <pre className="hush-task-output">{pending.text}</pre>
+          {responseAddon?.(pending.text, busy)}
+          {friendly && <button disabled={busy} onClick={()=>{resetTask();setNotice("");}}>Dismiss response</button>}
           {isDraft && pending.page.snapshot.fields.length > 0 && (
             <>
               <p>Website scripts may autosave or react to this edit. Hush will not click Send or Submit.</p>
@@ -306,21 +398,26 @@ export function TaskPanel() {
           </div>
         </div>
       )}
-      {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p></div>}
+      {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p>{friendly && <button disabled={busy} onClick={()=>setLastExport(null)}>Dismiss summary</button>}</div>}
       {lastUndo && <button disabled={busy} onClick={() => void perform(undoLast)}>Undo last edit</button>}
       {entries.length > 0 && <details className="hush-task-log"><summary>Task history</summary>{entries.map((e, i) => <p key={i}><strong>{e.who}:</strong> {e.text}</p>)}</details>}
-      <footer>No model is required for page actions. Optional lightweight AI: run_lite_actions.bat (provider approval required). Private offline AI: run_actions.bat --model lite (cached weights required). No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>
+      {(!compact || expanded) && <footer>No model is required for page actions. Optional lightweight AI: run_lite_actions.bat (provider approval required). Private offline AI: run_actions.bat --model lite (cached weights required). No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>}
     </section>
   );
 }
 
-export function TaskShell({ legacy }: { legacy: ReactNode }) {
-  const [mode, setMode] = useState<"task" | "legacy">("task");
-  return <div className="hush-task-shell">
+export function TaskShell({ legacy, privacyUrl }: { legacy?: ReactNode; privacyUrl?: string }) {
+  const [mode, setMode] = useState<"task" | "guide" | "chat" | "legacy">("task");
+  const undoBridge = useRef<UndoRef | null>(null);
+  const [busy, setBusy] = useState(false);
+  return <div className="hush-task-shell hush-dev-shell">
+    {privacyUrl && <p style={{margin:"8px 12px 0",fontSize:12}}><a href={privacyUrl} target="_blank" rel="noopener noreferrer" style={{color:"#bde9df",textDecoration:"underline"}}>Privacy notice</a> · Local listening; review data before sharing.</p>}
     <nav aria-label="Hush mode">
-      <button aria-pressed={mode === "task"} onClick={() => setMode("task")}>Tasks</button>
-      <button aria-pressed={mode === "legacy"} onClick={() => setMode("legacy")}>Suggestions</button>
+      <button disabled={busy} aria-pressed={mode === "task"} onClick={() => setMode("task")}>Tasks</button>
+      <button disabled={busy} aria-pressed={mode === "guide"} onClick={() => setMode("guide")}>Guide</button>
+      <button disabled={busy} aria-pressed={mode === "chat"} onClick={() => setMode("chat")}>Silent chat</button>
+      {legacy != null && <button disabled={busy} aria-pressed={mode === "legacy"} onClick={() => setMode("legacy")}>Suggestions</button>}
     </nav>
-    {mode === "task" ? <TaskPanel /> : legacy}
+    {mode === "task" ? <TaskPanel friendly undoBridge={undoBridge} onBusyChange={setBusy} commandAddon={(setText, disabled) => <VoiceControl onTranscript={setText} disabled={disabled} />} responseAddon={(text, disabled) => <SpeakControl text={text} disabled={disabled} />} /> : mode === "guide" ? <GuidePanel onBusyChange={setBusy} undoBridge={undoBridge} /> : mode === "chat" ? <SilentChat onBusyChange={setBusy} /> : legacy}
   </div>;
 }

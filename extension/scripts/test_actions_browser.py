@@ -162,7 +162,44 @@ def test_edition(pw, base_url, edition, with_model, channel, root, browser_execu
         popup.goto(f"chrome-extension://{extid}/" + manifest["action"]["default_popup"])
         popup.set_default_timeout(15000)
         web.goto(base_url + "/form"); web.bring_to_front()
-        expect(popup.get_by_role("heading", name="What should Hush do?")).to_be_visible()
+        expect(popup.get_by_role("heading", name="What should Hush do?" if edition == "store" else "Let’s get things done.")).to_be_visible()
+        if edition != "store":
+            # Browser-local voice is explicitly mocked, no real microphone or network speech.
+            popup.evaluate("""() => {
+              class FakeSpeech {
+                static async available(options) {
+                  if (options.processLocally !== true) throw new Error('Not local');
+                  return 'available';
+                }
+                get processLocally() { return this.local; }
+                set processLocally(value) { this.local = value; }
+                start() { if (!this.local) throw new Error('Not local'); this.onaudiostart?.(); }
+                stop() { this.onresult?.({resultIndex: 0, results: [{isFinal: true, 0: {transcript: 'Fill Feedback with Voice fixture'}}]}); this.onend?.(); }
+                abort() {}
+              }
+              Object.defineProperty(window, 'SpeechRecognition', {value: FakeSpeech, configurable:true});
+            }""")
+            assert "rgba" in popup.locator(".hush-dev-shell").evaluate("(node) => getComputedStyle(node).backgroundColor")
+            popup.bring_to_front()
+            popup.get_by_role("button", name="Dictate one task").click()
+            popup.get_by_role("button", name="Stop dictation").click()
+            expect(popup.locator("#hush-task-command")).to_have_value("Fill Feedback with Voice fixture")
+            assert web.locator("#feedback").input_value() == "Previous"
+            assert web.evaluate("window.editEvents") == 0
+            popup.get_by_role("button", name="Start listening session").click()
+            expect(popup.get_by_text("Mic session active")).to_be_visible()
+            popup.get_by_role("button", name="Stop listening").click()
+            expect(popup.locator("#hush-task-command")).to_have_value("Fill Feedback with Voice fixture")
+            popup.get_by_role("button", name="Silent chat").click()
+            assert popup.get_by_role("button", name="Dictate one task").count() == 0
+            expect(popup.get_by_role("heading", name="Chat without actions")).to_be_visible()
+            popup.get_by_role("button", name="Tasks", exact=True).click()
+            expect(popup.locator("#hush-task-command")).to_have_value("")
+            web.bring_to_front()
+            print("PASS packaged development glass UI, local transcript-only mocked voice, listening session and silent mode", flush=True)
+        else:
+            assert popup.get_by_role("button", name="Dictate one task").count() == 0
+            assert popup.get_by_role("button", name="Silent chat").count() == 0
         task(popup, 'Fill Feedback with "Clear and practical examples"; set Subject to Workshop note')
         status(popup, "Ready to edit 2 fields")
         if screenshot_dir:
@@ -314,7 +351,40 @@ def test_edition(pw, base_url, edition, with_model, channel, root, browser_execu
             popup.get_by_role("button", name="Suggestions", exact=True).click()
             expect(popup.get_by_role("button", name="Suggestions", exact=True)).to_have_attribute("aria-pressed", "true")
             popup.get_by_role("button", name="Tasks", exact=True).click()
-            expect(popup.get_by_role("heading", name="What should Hush do?")).to_be_visible()
+            expect(popup.get_by_role("heading", name="What should Hush do?" if edition == "store" else "Let’s get things done.")).to_be_visible()
+        if edition != "store":
+            web.goto(base_url + "/form"); popup.bring_to_front()
+            # Browser-local voice is explicitly mocked, no real microphone or network speech.
+            popup.evaluate("""() => {
+              class FakeSpeech {
+                static async available(options) {
+                  if (options.processLocally !== true) throw new Error('Not local');
+                  return 'available';
+                }
+                get processLocally() { return this.local; }
+                set processLocally(value) { this.local = value; }
+                start() { if (!this.local) throw new Error('Not local'); this.onaudiostart?.(); }
+                stop() { this.onresult?.({resultIndex: 0, results: [{isFinal: true, 0: {transcript: 'Fill Feedback with Voice fixture'}}]}); this.onend?.(); }
+                abort() {}
+              }
+              Object.defineProperty(window, 'SpeechRecognition', {value: FakeSpeech, configurable:true});
+            }""")
+            assert "rgba" in popup.locator(".hush-dev-shell").evaluate("(node) => getComputedStyle(node).backgroundColor")
+            popup.get_by_role("button", name="Dictate one task").click()
+            popup.get_by_role("button", name="Stop dictation").click()
+            expect(popup.locator("#hush-task-command")).to_have_value("Fill Feedback with Voice fixture")
+            assert web.locator("#feedback").input_value() == "Previous"
+            assert web.evaluate("window.editEvents") == 0
+            popup.get_by_role("button", name="Silent chat").click()
+            assert popup.get_by_role("button", name="Dictate one task").count() == 0
+            expect(popup.get_by_role("heading", name="Chat without actions")).to_be_visible()
+            popup.get_by_role("button", name="Tasks", exact=True).click()
+            expect(popup.locator("#hush-task-command")).to_have_value("")
+            web.bring_to_front()
+            print("PASS packaged development glass UI, local transcript-only mocked voice, listening session and silent mode", flush=True)
+        else:
+            assert popup.get_by_role("button", name="Dictate one task").count() == 0
+            assert popup.get_by_role("button", name="Silent chat").count() == 0
             print(f"PASS {edition}: legacy mode retained; no uncaught popup errors", flush=True)
         assert not errors, errors
     finally:

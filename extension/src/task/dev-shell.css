@@ -1,0 +1,95 @@
+/* The development popup uses layered glass surfaces, no external assets and no animation. */
+body:has(.hush-dev-shell) {
+  background: radial-gradient(ellipse at 5% 5%, #243b48 0, transparent 53%),
+              radial-gradient(ellipse at 100% 74%, #3c4652 0, transparent 55%), #19242e;
+  color: #edf3f4;
+}
+.hush-task-shell.hush-dev-shell {
+  width: 340px;
+  background: rgba(20,32,40,.64);
+  border: 1px solid rgba(211,233,235,.25);
+  border-radius: 15px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15);
+  backdrop-filter: blur(16px) saturate(112%);
+  font: 13px/1.5 system-ui,-apple-system,sans-serif;
+}
+.hush-dev-shell nav {
+  gap: 4px; padding: 10px;
+  background: rgba(24,38,46,.84);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(211,233,235,.18);
+}
+.hush-dev-shell button {
+  background: rgba(220,239,238,.07);
+  border-color: rgba(211,233,235,.35);
+  color: #f1f7f7;
+  border-radius: 11px;
+  padding: 9px 12px;
+}
+.hush-dev-shell nav button { padding: 9px 6px; font-size: 12px; }
+.hush-dev-shell nav button[aria-pressed="true"] {
+  background: rgba(177,215,207,.22);
+  border-color: rgba(199,240,230,.75);
+  color: #f3ffff;
+}
+.hush-dev-shell button:hover:not(:disabled) { background: rgba(192,229,220,.19); border-color: #b1d8d3; }
+.hush-dev-shell button:focus-visible, .hush-dev-shell summary:focus-visible {
+  outline: 2px solid #cef0ea; outline-offset: 2px;
+}
+.hush-dev-shell .hush-task-panel { padding: 16px; gap: 13px; }
+.hush-dev-shell .hush-task-panel header h1 { font-size: 24px; font-weight: 650; letter-spacing: -.035em; margin: 7px 0; }
+.hush-dev-shell .hush-task-eyebrow { color: #c1dad9; font-size: 10px; letter-spacing: .09em; }
+.hush-dev-shell .hush-task-panel header p, .hush-dev-shell .hush-task-card p,
+.hush-dev-shell .hush-task-panel footer, .hush-dev-shell .hush-task-meta, .hush-dev-shell .hush-task-log,
+.hush-dev-shell .hush-voice p { color: #c1d0d4; }
+.hush-dev-shell textarea, .hush-dev-shell select, .hush-dev-shell .hush-task-pairing {
+  background: rgba(13,27,36,.45);
+  border-color: rgba(211,233,235,.40); border-radius: 12px;
+  color: #f1f7f7;
+}
+.hush-dev-shell textarea::placeholder, .hush-dev-shell input::placeholder { color: #becdd1; }
+.hush-dev-shell button.hush-task-primary {
+  background: #b8e1d8; border-color: #daeae5;
+  color: #16332f; font-weight: 700;
+}
+.hush-dev-shell button.hush-task-primary:hover:not(:disabled) { background: #d3eee8; }
+.hush-dev-shell .hush-task-card {
+  background: rgba(220,239,238,.07);
+  border-color: rgba(211,233,235,.24); border-radius: 13px;
+}
+.hush-dev-shell .hush-task-notice {
+  background: rgba(129,180,167,.12); color: #e2f8f2;
+  border-color: rgba(177,215,207,.35);
+}
+.hush-dev-shell .hush-task-error { background: rgba(129,51,65,.37); border-color: #c98d99; color: #ffdce4; }
+.hush-dev-shell .hush-voice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 0;
+}
+.hush-dev-shell .hush-voice button { font-size: 12px; }
+.hush-dev-shell .hush-voice p { flex-basis: 100%; font-size: 11px; margin: 0; }
+.hush-dev-shell .hush-task-chips button { padding: 7px 9px; }
+.hush-dev-shell .hush-task-panel footer { border-top: 1px solid rgba(211,233,235,.15); padding-top: 10px; }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .hush-task-shell.hush-dev-shell { background: #19242e; backdrop-filter: none; }
+  .hush-dev-shell nav { background: #18262e; backdrop-filter:none; }
+}
+.hush-dev-shell .hush-mic-indicator {
+  flex-basis: 100%; font-size: 12px; font-weight: 700; color: #ffd8dc;
+  border-radius: 8px; padding: 6px 9px; background: rgba(138,39,57,.24);
+  border: 1px solid rgba(255,166,180,.7);
+}
+.hush-dev-shell .hush-mic-stop {
+  color: #fff1f2; border-color: #e8a5ad; background: rgba(138,39,57,.45);
+  font-weight: 700;
+}
+
+/* Preserve legacy suggestions, but place them on the same translucent surface. */
+.hush-dev-shell .bg-zinc-900,.hush-dev-shell .bg-zinc-800,.hush-dev-shell .box {
+  background: rgba(25,39,49,.38) !important;
+  border-color: rgba(211,233,235,.18);
+}
+.hush-dev-shell .hush-guide ol { padding-inline-start: 1.25rem; margin: 4px 0; overflow-wrap:anywhere; }
+.hush-dev-shell .hush-guide summary { cursor:pointer; font-weight:600; color:#d1ede6; padding:5px 0; }
+.hush-dev-shell .hush-guide details { min-width:0; }
+.hush-dev-shell .hush-guide pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; }

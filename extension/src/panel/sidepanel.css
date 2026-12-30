@@ -1,0 +1,7 @@
+.hush-sidepanel{min-height:100vh;background:radial-gradient(ellipse at 15% 0%,rgba(70,101,112,.32),transparent 65%),#17262e;color:#eaf3f3;font:13px/1.5 system-ui,sans-serif}
+.hush-sidepanel .hush-compact-shell{width:100%;max-width:440px;max-height:none;margin:0 auto}
+.hush-sidepanel-idle{padding:15px 16px;max-width:400px;margin:0 auto}
+.hush-sidepanel-idle strong{font-size:15px;color:#c5f6eb}
+.hush-sidepanel-idle h1{font-size:21px;font-weight:650;letter-spacing:-.02em;margin:12px 0}
+.hush-sidepanel-idle p{color:#c8d8dc;margin:9px 0}
+.hush-sidepanel-idle a{color:#a6e7d7;text-decoration:underline}

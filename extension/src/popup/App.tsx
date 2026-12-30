@@ -1,3 +1,5 @@
+import { legacyAutofillFailure } from "../lib/legacyAutofill";
+import "../task/dev-shell.css";
 import { TaskShell } from "../task/TaskPanel";
 import { useState, useEffect, useCallback } from "react";
 import Header from "./components/Header";
@@ -61,11 +63,12 @@ function LegacyApp() {
       chrome.tabs.sendMessage(tab.id, { type: "HUSH_EXTRACT" }, (resp) => {
         chrome.runtime.lastError;
         if (resp?.ok) { runContext(resp.context); return; }
+        if (resp?.error) { setStatus("error"); setError(resp.error); return; }
         chrome.scripting.executeScript({ target: { tabId }, files: ["src/content-script.js"] }, () => {
           if (chrome.runtime.lastError) { setStatus("error"); setError("Could not read page. Try refreshing."); return; }
           chrome.tabs.sendMessage(tabId, { type: "HUSH_EXTRACT" }, (retry) => {
             chrome.runtime.lastError;
-            if (!retry?.ok) { setStatus("error"); setError("Could not read page. Try refreshing."); return; }
+            if (!retry?.ok) { setStatus("error"); setError(retry?.error || "Could not read page. Try refreshing."); return; }
             runContext(retry.context);
           });
         });
@@ -78,7 +81,11 @@ function LegacyApp() {
   const handleAutoFill = useCallback(() => {
     chrome.runtime.sendMessage({ type: "HUSH_AUTOFILL", suggestions: suggestions.filter(s => s.fieldType !== "needs_input").map(s => ({ fieldId: s.fieldId, value: s.suggestedValue })) }, (result) => {
       if (result?.ok) { setStatus("idle"); window.close(); }
-      else setError(result?.error || "Auto-fill failed");
+      else {
+        setSuggestions([]); // Legacy review is single-use even when partially applied.
+        setError(legacyAutofillFailure(result, chrome.runtime.lastError?.message));
+        setStatus("error");
+      }
     });
   }, [suggestions]);
 
@@ -91,7 +98,7 @@ function LegacyApp() {
       <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2">
         {status === "idle" && (
           <div className="flex flex-col items-center justify-center py-10 text-center">
-            <div className="text-4xl mb-3">🥷</div>
+            <div className="text-4xl mb-3">H</div>
             <p className="text-zinc-400 text-sm mb-4">Press <kbd className="px-1.5 py-0.5 bg-zinc-800 rounded text-xs text-zinc-300 font-mono">Ctrl+Shift+H</kbd> on any page.</p>
             <button onClick={handleTrigger} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg transition-colors">Activate on this page</button>
             {!sidecarConnected && <p className="mt-3 text-amber-400 text-xs">⚠ Sidecar not connected. Run <code className="bg-zinc-800 px-1 rounded">hush-engine</code> first.</p>}
