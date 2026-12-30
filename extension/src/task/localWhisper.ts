@@ -61,7 +61,9 @@ export function createLocalWhisperRecognizer(pair:string, deps:Dependencies=depe
     const headers:Record<string,string>={"X-Hush-Pairing":pair};
     if(sid!==undefined)headers["X-Hush-Session"]=sid;
     if(seq!==undefined){headers["X-Hush-Sequence"]=String(seq);headers["Content-Type"]="application/octet-stream";}
-    const resp=await deps.fetch(path(action),{method:action==="status"?"GET":"POST",headers,body:bytes,
+    // Chromium may omit Origin from privileged cross-origin GET. Use an empty POST
+    // for readiness, so the companion can keep strict pinned-Origin authentication.
+    const resp=await deps.fetch(path(action),{method:"POST",headers,body:bytes,
       signal,cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",mode:"cors"});
     return responseObject(resp);
   }

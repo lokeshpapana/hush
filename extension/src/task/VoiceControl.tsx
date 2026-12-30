@@ -99,7 +99,7 @@ export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", 
     {typeof location!=="undefined"&&/^(?:chrome|moz)-extension:\/\//.test(location.origin)&&<p>Pin this exact extension origin in the companion launcher: <code>{location.origin}</code></p>}
     <label htmlFor="hush-companion-pair">Pairing code from local companion</label>
     <input id="hush-companion-pair" type="password" autoComplete="off" spellCheck={false} value={pairingCode} maxLength={128} disabled={pairingBusy} onChange={e=>setPairingCode(e.target.value)}/>
-    <p>Allow the optional localhost connection if prompted. Speech audio stays on this computer; Stop or Silent clears the session. Do not speak passwords or sensitive codes. Pairing is kept in memory only.</p>
+    <p>Allow the optional localhost connection if prompted. The first browser permission dialog may end page activation: after Allow, click the Hush toolbar icon on your page again, open Model Listen and re-enter the current pairing code. No microphone starts from that expired activation. Speech audio stays on this computer; Stop or Silent clears the session. Do not speak passwords or sensitive codes. Pairing is kept in memory only.</p>
     <button type="button" className="hush-task-primary" disabled={disabled||pairingBusy||!validWhisperPair(pairingCode.trim())||preferredMode!=="session"} onClick={()=>void confirmCompanion()}>{pairingBusy?"Checking permission…":"Pair and start local model"}</button>
     <button type="button" onClick={()=>{clearConsent();setNotice("Local Whisper pairing cancelled. Microphone did not start.");}}>Cancel</button>
   </section>;

@@ -21,8 +21,8 @@ function fixture(){
  let startResponse,chunkResponse;
  const node=()=>({connect(){},disconnect(){this.disconnected=true;}});
  const deps={
-  async fetch(url,opts){calls.push({url,method:opts.method,headers:opts.headers,body:opts.body,signal:opts.signal});assert(url.startsWith("http://127.0.0.1:8878/stt/"));assert(!url.includes(PAIR));assert.equal(opts.headers["X-Hush-Pairing"],PAIR);assert.equal(opts.redirect,"error");assert.equal(opts.credentials,"omit");
-    if(url.endsWith("/status"))return makeResponse(status);
+  async fetch(url,opts){calls.push({url,method:opts.method,headers:opts.headers,body:opts.body,signal:opts.signal});assert(url.startsWith("http://127.0.0.1:8878/stt/"));assert(!url.includes(PAIR));assert.equal(opts.headers["X-Hush-Pairing"],PAIR);assert.equal(opts.redirect,"error");assert.equal(opts.credentials,"omit");assert.equal(opts.mode,"cors");assert.equal(opts.method,"POST");assert.equal(opts.headers.Origin,undefined);
+    if(url.endsWith("/status")){assert.equal(opts.body,undefined);assert.equal(opts.headers["X-Hush-Session"],undefined);return makeResponse(status);}
     if(url.endsWith("/start"))return startResponse?await startResponse:makeResponse({session:SID,sampleRate:16000});
     if(url.endsWith("/abort"))return makeResponse({text:""});
     assert(url.endsWith("/chunk"));assert.equal(opts.headers["X-Hush-Session"],SID);assert.equal(opts.headers["Content-Type"],"application/octet-stream");assert.equal(opts.body.byteLength,8192);

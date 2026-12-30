@@ -19,7 +19,7 @@ export function SidePanelBoundary({privacyUrl}:{privacyUrl:string}) {
       window.dispatchEvent(new Event("hush-dictation-start"));
       if(alive){setGrant(null);setNotice(why);}
     };
-    const stale=()=>invalidate("Page activation ended. Click the Hush toolbar icon on the page again.");
+    const stale=()=>invalidate("Page activation ended. Click the Hush toolbar icon on the page again. If you just allowed the localhost connection, reopen Model Listen and re-enter the pairing code. The microphone stays off.");
     const activate=async(raw:unknown)=>{
       if(!alive||!validActivation(raw)||raw.windowId!==windowId||document.visibilityState!=="visible")return;
       if(usedTokens.has(raw.token)||candidate?.token===raw.token)return;
