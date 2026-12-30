@@ -1,3 +1,5 @@
+import {inspectTopbarPage} from "./topbarPageProof";
+declare const __HUSH_TOPBAR_DEV__:boolean;
 // The ordinary popup builds do not enable this boundary. Store-next opts in before mounting.
 export const PANEL_PATH = "src/popup.store-next/index.html";
 export type PanelGrant = { token: string; tabId: number; windowId: number; url: string; documentId: string; issuedAt: number };
@@ -12,8 +14,9 @@ export function ordinaryPanelUrl(raw: unknown): raw is string {
   try {
     const url = new URL(raw);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return false;
-    if (["chromewebstore.google.com","addons.mozilla.org","microsoftedge.microsoft.com"].includes(url.hostname)) return false;
-    if (url.hostname === "chrome.google.com" && url.pathname.startsWith("/webstore")) return false;
+    const host=url.hostname.toLowerCase().replace(/\.+$/,"");
+    if (["chromewebstore.google.com","addons.mozilla.org","microsoftedge.microsoft.com"].includes(host)) return false;
+    if (host === "chrome.google.com" && url.pathname.startsWith("/webstore")) return false;
     // Conservative additional gate for obvious login, verification and payment routes.
     // Existing DOM/credential/guide checks still apply; a URL check is not proof of general page safety.
     return !/(?:^|\/)(?:login|log-in|signin|sign-in|password|reset-password|checkout|billing|payment|verify|verification|oauth|auth)(?:\/|$)/i.test(decodeURIComponent(url.pathname));
@@ -41,6 +44,24 @@ export function guardPanelVersion(version:number) {
 }
 export function guardPanelTab(tab: PanelTab | undefined) {
   if (enforced && !grantMatches(current, tab)) throw Error("Hush is not activated for this exact page. Click its toolbar icon again.");
+}
+/** Trusted control windows query the originally activated browser window, not themselves. */
+export async function queryAuthorizedActiveTab(api:typeof chrome):Promise<chrome.tabs.Tab|undefined>{
+  if(enforced&&!current)throw Error("Hush page activation ended. Click the toolbar icon again.");
+  const version=capturePanelVersion();
+  const [tab]=await api.tabs.query(enforced&&current?{active:true,windowId:current.windowId}:{active:true,currentWindow:true});
+  guardPanelVersion(version);guardPanelTab(tab);
+  // Experimental ordinary-page build: also re-check current metadata just before task/guide/profile access.
+  if(typeof __HUSH_TOPBAR_DEV__!=="undefined"&&__HUSH_TOPBAR_DEV__&&enforced&&current){
+    const grant=current;let safe=false;
+    try{
+      const proof=await api.scripting.executeScript({target:{tabId:grant.tabId,documentIds:[grant.documentId]},func:inspectTopbarPage,args:[grant.url]});
+      guardPanelVersion(version);safe=proof.some(r=>r.frameId===0&&r.documentId===grant.documentId&&r.result?.ok===true);
+    }catch{}
+    guardPanelVersion(version);
+    if(!safe){if(typeof window!=="undefined")window.dispatchEvent(new Event("hush-topbar-sensitive-page"));throw Error("Protected or unverified page. Hush stopped; reactivate on an eligible page.");}
+  }
+  guardPanelVersion(version);return tab;
 }
 function targetDocument(tabId: number): string | undefined {
   if (!enforced) return undefined;

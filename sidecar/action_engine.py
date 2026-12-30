@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 
 from provider_router import Router, build_routes
+from research import ResearchService, ResearchError, CAPABILITY as RESEARCH_CAPABILITY
+from native_apps import NativeLauncher, NativeAppError, validate_app_request
 from shared_provider import (DEFAULT_AUTOML_CONFIG, SharedProviderClient, SharedProviderError, read_provider_settings, choose_provider, check_consent, extension_origin, check_pairing)
 
 # The default offline engine never downloads model weights silently.
@@ -147,17 +149,30 @@ class SharedEngine:
         return await self.client.chat(generation_messages(mode, instruction, context))
 
 
-async def serve_model(engine: LocalEngine | SharedEngine | Router, port: int, *, extension_id: str | None = None, pairing_code: str | None = None):
+class ResearchOnlyEngine:
+    """Optional public evidence tools, no model loading/provider keys."""
+    def descriptor(self):
+        return {"type":"hello","version":1,"mode":"local","provider":"public-research","local":False,
+                "model":"no-model","ready":True,"requiresConsent":True,"requiresPairing":True}
+
+
+async def serve_model(engine: LocalEngine | SharedEngine | Router | ResearchOnlyEngine, port: int, *, extension_id: str | None = None, pairing_code: str | None = None, native_launcher: NativeLauncher | None = None):
     from websockets.asyncio.server import serve
     from websockets.exceptions import ConnectionClosed
     lock = asyncio.Lock()
     descriptor = engine.descriptor()
-    if descriptor["mode"] == "shared":
+    research = None
+    if descriptor["mode"] == "shared" or isinstance(engine, ResearchOnlyEngine):
         origin = extension_origin(extension_id)
         if not pairing_code or len(pairing_code) < 16 or len(pairing_code) > 128:
             raise SharedProviderError("Shared mode requires a fresh local pairing code.")
         origins = [origin]  # no ordinary web origins, other extension IDs or absent Origin
+        research = ResearchService()
+        descriptor = {**descriptor,"research":RESEARCH_CAPABILITY}
+        if native_launcher is not None:
+            descriptor = {**descriptor,"nativeApps":native_launcher.descriptor()}
     else:
+        if native_launcher is not None: raise NativeAppError("Native apps require an exact-origin paired engine.")
         origins = [re.compile(r"chrome-extension://[a-p]{32}"), re.compile(r"moz-extension://[a-z0-9-]+"), None]
 
     async def handle(ws):
@@ -171,6 +186,37 @@ async def serve_model(engine: LocalEngine | SharedEngine | Router, port: int, *,
                 return
             await ws.send(json.dumps(descriptor))
             payload = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if isinstance(payload,dict) and payload.get("type") == "research":
+                try:
+                    if research is None: raise ResearchError("Public research requires a paired engine.")
+                    check_pairing(payload, pairing_code)
+                    # A closed/revoked UI cannot trigger additional public lookup steps.
+                    # Already-issued network requests cannot be withdrawn.
+                    work = asyncio.create_task(research.run(payload))
+                    gone = asyncio.create_task(ws.wait_closed())
+                    try:
+                        done, _ = await asyncio.wait({work, gone}, return_when=asyncio.FIRST_COMPLETED)
+                        if work in done and gone not in done:
+                            await ws.send(json.dumps(work.result()))
+                    finally:
+                        for task in (work,gone):
+                            if not task.done(): task.cancel()
+                        await asyncio.gather(work,gone,return_exceptions=True)
+                except (ResearchError, SharedProviderError) as exc:
+                    await ws.send(json.dumps({"ok":False,"error":str(exc)}))
+                return
+            if isinstance(payload,dict) and payload.get("type") == "open_app":
+                try:
+                    if native_launcher is None: raise NativeAppError("Optional local native-app launcher is disabled.")
+                    check_pairing(payload, pairing_code)
+                    app = validate_app_request(payload)
+                    await ws.send(json.dumps(native_launcher.open(app)))
+                except (NativeAppError, SharedProviderError) as exc:
+                    await ws.send(json.dumps({"ok":False,"error":str(exc)}))
+                return
+            if isinstance(engine, ResearchOnlyEngine):
+                await ws.send(json.dumps({"ok":False,"error":"Research-only engine cannot generate text."}))
+                return
             try:
                 mode, instruction, context = validate(payload)
                 if descriptor["requiresConsent"]:
@@ -228,12 +274,26 @@ def main():
     parser.add_argument("--automl-config", type=Path, default=DEFAULT_AUTOML_CONFIG, help="Existing AutoML backend .env path; never copied.")
     parser.add_argument("--extension-id", help="Intended Chromium extension ID or Firefox moz-extension:// internal UUID origin (required for shared-provider generation).")
     parser.add_argument("--check", action="store_true", help="Offline synthetic inference, or configuration-only check for shared providers.")
+    parser.add_argument("--research-only", action="store_true", help="Serve paired no-key public evidence search without a model.")
+    parser.add_argument("--enable-native-apps", action="store_true", help="Optional Windows-only launch of Calculator or Notepad, exact user approval and pairing required.")
     parser.add_argument("--dev-provider-group", help="Development only: ordered distinct nvidia,groq,cloudflare list. Requires exact free-account/model attestation per provider.")
     args = parser.parse_args()
-    if args.dev_provider_group and args.shared_provider:
-        parser.error("Choose either single-provider or development group mode.")
+    if sum(bool(v) for v in (args.dev_provider_group,args.shared_provider,args.research_only))>1:
+        parser.error("Choose only one provider, development group or research-only mode.")
+    if args.enable_native_apps and (os.name != "nt" or not any((args.research_only,args.shared_provider,args.dev_provider_group))):
+        parser.error("Native apps require Windows and a paired research-only/shared/group engine.")
+    native_launcher = NativeLauncher() if args.enable_native_apps else None
     pairing_code = None
-    if args.shared_provider or args.dev_provider_group:
+    if args.research_only:
+        if args.check:
+            print("Research-only configuration check. No network request sent.",flush=True); return
+        try: extension_origin(args.extension_id)
+        except SharedProviderError as exc: raise SystemExit(str(exc)) from None
+        engine=ResearchOnlyEngine()
+        pairing_code=secrets.token_urlsafe(18)
+        print("Enter temporary pairing code in Hush. Expires when engine stops:",flush=True)
+        print(pairing_code,flush=True)
+    elif args.shared_provider or args.dev_provider_group:
         try:
             if args.dev_provider_group:
                 config = read_provider_settings(args.automl_config) if any(p != "nvidia" for p in args.dev_provider_group.split(",")) else {}
@@ -267,7 +327,7 @@ def main():
             print(f"{method}: {result}", flush=True)
             return
     try:
-        asyncio.run(serve_model(engine, args.port, extension_id=args.extension_id, pairing_code=pairing_code))
+        asyncio.run(serve_model(engine, args.port, extension_id=args.extension_id, pairing_code=pairing_code, native_launcher=native_launcher))
     except KeyboardInterrupt:
         print("Hush Action Engine stopped.", flush=True)
 

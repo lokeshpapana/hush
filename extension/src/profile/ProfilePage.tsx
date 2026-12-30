@@ -1,4 +1,4 @@
-import {guardPanelTab,scopedSendMessage,scopedExecuteScript} from "../panel/target";
+import {queryAuthorizedActiveTab,scopedSendMessage,scopedExecuteScript} from "../panel/target";
 import {useEffect,useRef,useState} from "react";
 import {createVault,deleteVault,hasVault,saveVault,unlockVault,type Unlocked} from "./vault";
 import {allowedProfileValue,classifyProfileFields,profileKey,validateEntries,type ProfileEntry} from "./policy";
@@ -11,8 +11,7 @@ type FieldReview=ReturnType<typeof classifyProfileFields>[number];
 type Review={tab:number;origin:string;snapshot:Snapshot;fields:FieldReview[];nextOffset:number|null};
 
 async function activeTab():Promise<number>{
- const [tab]=await api.tabs.query({active:true,currentWindow:true});
- guardPanelTab(tab);
+ const tab=await queryAuthorizedActiveTab(api);
  if(typeof tab?.id!=="number")throw Error("Open an ordinary form first.");
  return tab.id;
 }

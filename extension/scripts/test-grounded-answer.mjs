@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {build} from "esbuild";
+const b=await build({entryPoints:["src/task/groundedAnswer.ts"],bundle:true,write:false,platform:"node",format:"esm"});
+const {pageExcerpt,formatPageExcerpt,quickPageSummary}=await import("data:text/javascript;base64,"+Buffer.from(b.outputFiles[0].text).toString("base64"));
+const page="Frequently asked questions\nWhat is the return policy?\nYou can return unopened items within 30 days. Returns require proof of purchase.\nShipping is free for orders above $50.\n";
+const q=pageExcerpt("What is the return policy?",page);
+assert.equal(q.status,"evidence");assert.ok(q.excerpts.includes("You can return unopened items within 30 days."));
+assert.ok(q.excerpts.every(x=>page.includes(x)));assert.ok(!q.excerpts.some(x=>x.endsWith("?")));
+assert.equal(pageExcerpt("Who won a football match?",page).status,"no_evidence");
+assert.equal(pageExcerpt("How many days to return?",page).excerpts[0],"You can return unopened items within 30 days.");
+const s=pageExcerpt("Summarize this page",page,true);assert.equal(s.excerpts.length,3);assert.ok(s.excerpts.every(x=>page.includes(x)));
+assert.ok(formatPageExcerpt(s).includes("not a comprehensive summary"));
+assert.equal(quickPageSummary("Summarize this page"),true);assert.equal(quickPageSummary("Summarize this page and propose new strategies"),false);
+console.log("PASS model-free page evidence and quick summary: exact source spans, no question/unknown fabricated, bounded source and explicit limitations.");

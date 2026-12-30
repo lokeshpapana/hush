@@ -19,7 +19,7 @@ class Engine:
         self.epoch=0;self.active=False;self.pending=None;self.reset()
     def reset(self):
         self.sid="";self.seq=0;self.last=self.now();self.voiced=False;self.quiet=0
-        self.noise=140.;self.buf=bytearray();self.pre=collections.deque(maxlen=2)
+        self.noise=140.;self.buf=bytearray();self.pre=collections.deque(maxlen=2);self.discarding=False
         self.waiting=collections.deque();self.error=None;self.failures=0;self.warning="";self.voiced_blocks=0
     def stop(self):
         self.active=False;self.epoch+=1
@@ -61,22 +61,47 @@ class Engine:
         samples=array.array("h",pcm)
         rms=math.sqrt(sum(v*v for v in samples)/len(samples))
         threshold=max(230,min(1250,self.noise*2.2));speech=rms>=threshold
-        if speech:self.voiced_blocks+=1
-        if not self.voiced:
-            if speech:self.voiced=True;self.buf.extend(b"".join(self.pre));self.pre.clear();self.buf.extend(pcm);self.quiet=0
-            else:self.noise=.94*self.noise+.06*rms;self.pre.append(pcm)
+        if self.discarding:
+            # A time cap must not turn an incomplete spoken value into a final
+            # command. Ignore the rest of that utterance until an actual pause.
+            self.quiet=0 if speech else self.quiet+1
+            if self.quiet>=2:
+                self.discarding=False;self.quiet=0;self.pre.append(pcm)
         else:
-            self.buf.extend(pcm);self.quiet=0 if speech else self.quiet+1
-            if self.quiet>=2 or len(self.buf)>=MAX_PCM:
-                self.queue();self.buf.clear();self.voiced=False;self.quiet=0;self.voiced_blocks=0
+            if speech:self.voiced_blocks+=1
+            if not self.voiced:
+                if speech:self.voiced=True;self.buf.extend(b"".join(self.pre));self.pre.clear();self.buf.extend(pcm);self.quiet=0
+                else:self.noise=.94*self.noise+.06*rms;self.pre.append(pcm)
+            else:
+                self.quiet=0 if speech else self.quiet+1
+                if len(self.buf)+len(pcm)>MAX_PCM:
+                    self.warning="Speech exceeded the time limit. Nothing was submitted for this phrase; repeat a shorter command."
+                    self.buf.clear();self.voiced=False;self.voiced_blocks=0;self.pre.clear()
+                    self.discarding=self.quiet<2;self.quiet=self.quiet if self.discarding else 0
+                else:
+                    self.buf.extend(pcm)
+                    if self.quiet>=2:
+                        self.queue();self.buf.clear();self.voiced=False;self.quiet=0;self.voiced_blocks=0
         final=self.pump()
-        result={"final":bool(final),"text":final,"seq":seq,"transcribing":bool(self.pending or self.waiting),"speech":self.voiced}
+        result={"final":bool(final),"text":final,"seq":seq,"transcribing":bool(self.pending or self.waiting),"speech":self.voiced or self.discarding}
         if self.warning:result["warning"]=self.warning;self.warning=""
         return result
 
 def free_mib():
     import psutil
     return psutil.virtual_memory().available//1048576
+
+def check_segment_confidence(parts):
+    """Do not dispatch non-empty decoded text with an unavailable score."""
+    for part in parts:
+        try:
+            confidence=float(part.probability)
+        except (TypeError, ValueError, OverflowError):
+            confidence=float("nan")
+        if math.isfinite(confidence):
+            if confidence<.45 or confidence>1:raise LowConfidence("Low or invalid confidence")
+        elif part.text.strip():
+            raise LowConfidence("Speech confidence unavailable")
 
 class LocalModel:
     def __init__(self,path,min_ram,vad_path):
@@ -92,12 +117,14 @@ class LocalModel:
         samples=np.frombuffer(pcm,dtype="<i2").astype(np.float32)/32768
         parts=self.model.transcribe(samples,abort_callback=cancelled,language="en",extract_probability=True)
         if cancelled():return ""
-        if any(np.isfinite(p.probability) and p.probability<.45 for p in parts):raise LowConfidence("Low confidence")
+        check_segment_confidence(parts)
         return " ".join(p.text.strip() for p in parts if p.text.strip())
 
-def make_server(engine,load,origin,pair,port=8878):
+def make_server(engine,load,origin,pair,port=8878,*,remote_preview=False):
     if not ORIGIN_RE.fullmatch(origin):raise ValueError("Pin a single valid Chromium or Firefox extension origin.")
     lock=threading.Lock();attempts=collections.deque()
+    def status():
+        return engine.preview_status() if remote_preview else {"ready":True,"engine":"Whisper base offline","sampleRate":RATE,"remote":False}
     class Handler(BaseHTTPRequestHandler):
         server_version="HushSpeech/1"
         def log_message(self,*a):pass
@@ -135,7 +162,7 @@ def make_server(engine,load,origin,pair,port=8878):
         def do_GET(self):
             if not self.auth():return
             if urlsplit(self.path).path!="/stt/status":self.reply(404);return
-            self.reply(200,{"ready":True,"engine":"Whisper base offline","sampleRate":RATE,"remote":False})
+            self.reply(200,status())
         def do_POST(self):
             if not self.auth():return
             try:
@@ -148,12 +175,16 @@ def make_server(engine,load,origin,pair,port=8878):
                 with lock:
                     if path=="/stt/status":
                         if data:raise SpeechError("Unexpected status data")
-                        result={"ready":True,"engine":"Whisper base offline","sampleRate":RATE,"remote":False}
+                        result=status()
                     elif path=="/stt/start":
-                        if data:raise SpeechError("Unexpected start data")
                         if engine.active and engine.now()-engine.last<20:raise SpeechError("Another speech session is active. Stop it first.")
-                        load()
-                        result={"session":engine.start(),"sampleRate":RATE}
+                        if remote_preview:
+                            if self.headers.get("Content-Type")!="application/json":raise SpeechError("Explicit remote preview consent required.")
+                            result=engine.start_preview(data)
+                        else:
+                            if data:raise SpeechError("Unexpected start data")
+                            load()
+                            result={"session":engine.start(),"sampleRate":RATE}
                     elif path=="/stt/chunk":
                         if self.headers.get("Content-Type")!="application/octet-stream":raise SpeechError("PCM required")
                         if not engine.check(self.headers.get("X-Hush-Session","")):raise SpeechError("Speech session expired")

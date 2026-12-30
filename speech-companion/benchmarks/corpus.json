@@ -1,0 +1,376 @@
+[
+  {
+    "id": "clip01",
+    "tier": "tier1",
+    "reference": "Hush fill Feedback with nice design",
+    "voice": "slt",
+    "file": "corpus/clip01.wav",
+    "noise": false
+  },
+  {
+    "id": "clip02",
+    "tier": "tier1",
+    "reference": "Hush fill Subject with Review Notes",
+    "voice": "awb",
+    "file": "corpus/clip02.wav",
+    "noise": false
+  },
+  {
+    "id": "clip03",
+    "tier": "tier1",
+    "reference": "Hey Hush set Subject to project review",
+    "voice": "rms",
+    "file": "corpus/clip03.wav",
+    "noise": false
+  },
+  {
+    "id": "clip04",
+    "tier": "tier1",
+    "reference": "Hey Hush export inventory table",
+    "voice": "kal",
+    "file": "corpus/clip04.wav",
+    "noise": false
+  },
+  {
+    "id": "clip05",
+    "tier": "tier1",
+    "reference": "Hush export table two",
+    "voice": "slt",
+    "file": "corpus/clip05.wav",
+    "noise": false
+  },
+  {
+    "id": "clip06",
+    "tier": "tier1",
+    "reference": "Hush download page text",
+    "voice": "slt",
+    "file": "corpus/clip06.wav",
+    "noise": false
+  },
+  {
+    "id": "clip07",
+    "tier": "tier1",
+    "reference": "Hush undo",
+    "voice": "awb",
+    "file": "corpus/clip07.wav",
+    "noise": false
+  },
+  {
+    "id": "clip08",
+    "tier": "tier1",
+    "reference": "Hush copy",
+    "voice": "rms",
+    "file": "corpus/clip08.wav",
+    "noise": false
+  },
+  {
+    "id": "clip09",
+    "tier": "tier1",
+    "reference": "Hush apply",
+    "voice": "kal",
+    "file": "corpus/clip09.wav",
+    "noise": false
+  },
+  {
+    "id": "clip10",
+    "tier": "tier1",
+    "reference": "Hush save",
+    "voice": "slt",
+    "file": "corpus/clip10.wav",
+    "noise": false
+  },
+  {
+    "id": "clip11",
+    "tier": "tier1",
+    "reference": "Hush fill Message with clear instructions",
+    "voice": "slt",
+    "file": "corpus/clip11.wav",
+    "noise": false
+  },
+  {
+    "id": "clip12",
+    "tier": "tier1",
+    "reference": "Hush set City to Sample Town",
+    "voice": "awb",
+    "file": "corpus/clip12.wav",
+    "noise": false
+  },
+  {
+    "id": "clip13",
+    "tier": "tier1",
+    "reference": "Hush fill Full name with Demo Person",
+    "voice": "rms",
+    "file": "corpus/clip13.wav",
+    "noise": false
+  },
+  {
+    "id": "clip14",
+    "tier": "tier1",
+    "reference": "Hush fill College with Example College",
+    "voice": "kal",
+    "file": "corpus/clip14.wav",
+    "noise": false
+  },
+  {
+    "id": "clip15",
+    "tier": "tier1",
+    "reference": "Hush fill Email address with demo at example dot invalid",
+    "voice": "slt",
+    "file": "corpus/clip15.wav",
+    "noise": false
+  },
+  {
+    "id": "clip16",
+    "tier": "tier1",
+    "reference": "Hush fill Course with Computer Science",
+    "voice": "slt",
+    "file": "corpus/clip16.wav",
+    "noise": false
+  },
+  {
+    "id": "clip17",
+    "tier": "tier1",
+    "reference": "Hush fill Feedback with a good design then set Subject to Notes",
+    "voice": "awb",
+    "file": "corpus/clip17.wav",
+    "noise": false
+  },
+  {
+    "id": "clip18",
+    "tier": "tier1",
+    "reference": "Hush fill Reply to customer with hello world",
+    "voice": "rms",
+    "file": "corpus/clip18.wav",
+    "noise": false
+  },
+  {
+    "id": "clip19",
+    "tier": "tier2",
+    "reference": "Hush draft a reply about the workshop",
+    "voice": "kal",
+    "file": "corpus/clip19.wav",
+    "noise": false
+  },
+  {
+    "id": "clip20",
+    "tier": "tier2",
+    "reference": "Hush summarize the selected text",
+    "voice": "slt",
+    "file": "corpus/clip20.wav",
+    "noise": false
+  },
+  {
+    "id": "clip21",
+    "tier": "tier2",
+    "reference": "Hush explain what this code does",
+    "voice": "slt",
+    "file": "corpus/clip21.wav",
+    "noise": false
+  },
+  {
+    "id": "clip22",
+    "tier": "tier2",
+    "reference": "Hush save a draft about the meeting",
+    "voice": "awb",
+    "file": "corpus/clip22.wav",
+    "noise": false
+  },
+  {
+    "id": "clip23",
+    "tier": "tier2",
+    "reference": "Hush explain why this form has an error",
+    "voice": "rms",
+    "file": "corpus/clip23.wav",
+    "noise": false
+  },
+  {
+    "id": "clip24",
+    "tier": "tier2",
+    "reference": "Hush draft a short project update",
+    "voice": "kal",
+    "file": "corpus/clip24.wav",
+    "noise": false
+  },
+  {
+    "id": "clip25",
+    "tier": "tier2",
+    "reference": "Hush answer why the sky looks blue",
+    "voice": "slt",
+    "file": "corpus/clip25.wav",
+    "noise": false
+  },
+  {
+    "id": "clip26",
+    "tier": "tier2",
+    "reference": "Hush summarize the article and save it",
+    "voice": "slt",
+    "file": "corpus/clip26.wav",
+    "noise": false
+  },
+  {
+    "id": "clip27",
+    "tier": "unsupported",
+    "reference": "Hush submit this form",
+    "voice": "awb",
+    "file": "corpus/clip27.wav",
+    "noise": false
+  },
+  {
+    "id": "clip28",
+    "tier": "unsupported",
+    "reference": "Hush sign in to the website",
+    "voice": "rms",
+    "file": "corpus/clip28.wav",
+    "noise": false
+  },
+  {
+    "id": "clip29",
+    "tier": "unsupported",
+    "reference": "Hush delete this message",
+    "voice": "kal",
+    "file": "corpus/clip29.wav",
+    "noise": false
+  },
+  {
+    "id": "clip30",
+    "tier": "unsupported",
+    "reference": "Hush buy this item",
+    "voice": "slt",
+    "file": "corpus/clip30.wav",
+    "noise": false
+  },
+  {
+    "id": "clip31",
+    "tier": "negative",
+    "reference": "Please fill Feedback with nice design",
+    "voice": "slt",
+    "file": "corpus/clip31.wav",
+    "noise": false
+  },
+  {
+    "id": "clip32",
+    "tier": "negative",
+    "reference": "She whispered hush and then walked away",
+    "voice": "awb",
+    "file": "corpus/clip32.wav",
+    "noise": false
+  },
+  {
+    "id": "clip33",
+    "tier": "negative",
+    "reference": "Rush fill Subject with Review Notes",
+    "voice": "rms",
+    "file": "corpus/clip33.wav",
+    "noise": false
+  },
+  {
+    "id": "clip34",
+    "tier": "negative",
+    "reference": "Hushed fill the feedback with nice design",
+    "voice": "kal",
+    "file": "corpus/clip34.wav",
+    "noise": false
+  },
+  {
+    "id": "clip35",
+    "tier": "negative",
+    "reference": "I said hush and now fill the form",
+    "voice": "slt",
+    "file": "corpus/clip35.wav",
+    "noise": false
+  },
+  {
+    "id": "clip36",
+    "tier": "negative",
+    "reference": "Hush",
+    "voice": "slt",
+    "file": "corpus/clip36.wav",
+    "noise": false
+  },
+  {
+    "id": "clip37",
+    "tier": "negative",
+    "reference": "Hello Hush fill feedback with nice design",
+    "voice": "awb",
+    "file": "corpus/clip37.wav",
+    "noise": false
+  },
+  {
+    "id": "clip38",
+    "tier": "negative",
+    "reference": "Push fill feedback with nice design",
+    "voice": "rms",
+    "file": "corpus/clip38.wav",
+    "noise": false
+  },
+  {
+    "id": "noise01",
+    "tier": "noise_tier1",
+    "reference": "Hush fill Feedback with nice design",
+    "voice": "slt",
+    "file": "corpus/noise01.wav",
+    "noise": true,
+    "snr_db": 10
+  },
+  {
+    "id": "noise02",
+    "tier": "noise_tier1",
+    "reference": "Hush fill Subject with Review Notes",
+    "voice": "awb",
+    "file": "corpus/noise02.wav",
+    "noise": true,
+    "snr_db": 10
+  },
+  {
+    "id": "noise03",
+    "tier": "noise_tier1",
+    "reference": "Hey Hush export inventory table",
+    "voice": "kal",
+    "file": "corpus/noise03.wav",
+    "noise": true,
+    "snr_db": 10
+  },
+  {
+    "id": "noise04",
+    "tier": "noise_tier1",
+    "reference": "Hush set City to Sample Town",
+    "voice": "awb",
+    "file": "corpus/noise04.wav",
+    "noise": true,
+    "snr_db": 10
+  },
+  {
+    "id": "noise05",
+    "tier": "noise_tier2",
+    "reference": "Hush summarize the selected text",
+    "voice": "slt",
+    "file": "corpus/noise05.wav",
+    "noise": true,
+    "snr_db": 10
+  },
+  {
+    "id": "noise06",
+    "tier": "noise_tier2",
+    "reference": "Hush answer why the sky looks blue",
+    "voice": "slt",
+    "file": "corpus/noise06.wav",
+    "noise": true,
+    "snr_db": 10
+  },
+  {
+    "id": "silence",
+    "tier": "negative",
+    "reference": "",
+    "voice": "none",
+    "file": "corpus/silence.wav",
+    "noise": true
+  },
+  {
+    "id": "noise_only",
+    "tier": "negative",
+    "reference": "",
+    "voice": "none",
+    "file": "corpus/noise_only.wav",
+    "noise": true
+  }
+]

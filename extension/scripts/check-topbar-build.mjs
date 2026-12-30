@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { readFileSync,existsSync } from "node:fs";
+import {join} from "node:path";
+const dir="dist-topbar-review",manifest=JSON.parse(readFileSync(join(dir,"manifest.json"),"utf8"));
+assert.deepEqual(manifest.permissions,["activeTab","scripting"]);assert.deepEqual(manifest.host_permissions,[]);
+assert.deepEqual(manifest.optional_host_permissions,["http://127.0.0.1/*"]);
+assert.equal(manifest.web_accessible_resources,undefined,"No web page may frame the trusted controls");
+assert.equal(manifest.side_panel,undefined);assert.equal(manifest.action.default_popup,undefined);
+assert.match(manifest.content_security_policy.extension_pages,/frame-ancestors 'none'/);
+for(const f of [manifest.background.service_worker,"src/topbar.control/index.html","src/topbar.control/main.js","src/topbar.control/main.css","src/content-script.js","src/mic-permission/index.html","src/mic-permission/main.js",...Object.values(manifest.icons)])assert(existsSync(join(dir,f)),f);
+assert.match(readFileSync(join(dir,"src/topbar.control/index.html"),"utf8"),/src="\.\/main\.js"/);
+assert(!existsSync(join(dir,"src/popup.store-next/index.html")),"No privileged UI in an embedded web-accessible frame");
+assert(!readFileSync(join(dir,"src/topbar.control/main.js"),"utf8").includes("127.0.0.1:8879"),"Remote preview transport must not ship in fixture review");
+assert(!manifest.content_security_policy.extension_pages.includes(":8879"));
+console.log("PASS additive topbar package assets, no sidepanel or webpage frame exposure, exact mandatory permissions and trusted control CSP.");
