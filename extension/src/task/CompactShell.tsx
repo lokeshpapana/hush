@@ -2,6 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from "react";
 import {TaskPanel,type UndoRef} from "./TaskPanel";
 import {VoiceControl,type VoiceActivity} from "./VoiceControl";
 import {localRecognizer,groqRecognizer,type VoiceRoute} from "./voice";
+import {localWhisperEdition} from "./localWhisper";
 import {SpeakControl,ReplyVoiceContext} from "./SpeakControl";
 import {SilentChat} from "./SilentChat";
 import {GuidePanel} from "../guide/GuidePanel";
@@ -29,7 +30,8 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
   const [autoReply,setAutoReply]=useState(false);
   const [voiceURI,setVoiceURI]=useState("");
   const [listenMode,setListenMode]=useState<"session"|"once">("session");
-  const [speechRoute,setSpeechRoute]=useState<VoiceRoute>("local");
+  const defaultSpeechRoute:VoiceRoute=localWhisperEdition?"local-whisper":"local";
+  const [speechRoute,setSpeechRoute]=useState<VoiceRoute>(defaultSpeechRoute);
   const groqAvailable=!!groqRecognizer();
   const [voices,setVoices]=useState<VoiceChoice[]>([]);
   const undoBridge=useRef<UndoRef|null>(null);
@@ -54,12 +56,12 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
     }catch{setPackMessage("Browser could not install local speech pack. Type instead.");}
     finally{setPackBusy(false);}
   }
-  useEffect(()=>{if(silentAfterTask&&!busy){setSilentAfterTask(false);setActivity(null);setSettings(false);setSpeechRoute("local");setMode("silent");}},[silentAfterTask,busy]);
+  useEffect(()=>{if(silentAfterTask&&!busy){setSilentAfterTask(false);setActivity(null);setSettings(false);setSpeechRoute(defaultSpeechRoute);setMode("silent");}},[silentAfterTask,busy]);
   function choose(next:Mode){
     if(busy){if(next==="silent"){window.dispatchEvent(new Event("hush-voice-stop"));window.dispatchEvent(new Event("hush-dictation-start"));setSilentAfterTask(true);}return;}
     setSettings(false);
     setActivity(null);
-    if(next==="silent")setSpeechRoute("local");
+    if(next==="silent")setSpeechRoute(defaultSpeechRoute);
     setRequestedFill(false);
     setMode(next);
     // The task voice/speech components are unmounted when leaving Tasks.
@@ -94,12 +96,13 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
         </select>
         {!voices.length&&<small>No on-device voice reported by this browser.</small>}
         <label className="hush-settings-line" htmlFor="hush-listen-mode">Listening</label>
-        <select id="hush-listen-mode" value={listenMode} disabled={mode==="silent"||mode==="profile"||busy} onChange={e=>{const next=e.target.value==="once"?"once":"session";setListenMode(next);if(next==="once")setSpeechRoute("local");}}><option value="session">Hands-free session</option><option value="once">One task</option></select>
-        {groqAvailable&&<><label className="hush-settings-line" htmlFor="hush-speech-route">Speech recognition</label>
-        <select id="hush-speech-route" value={speechRoute} disabled={mode!=="tasks"||busy||listenMode!=="session"||!!(activity&&activity.state!=="idle")} onChange={e=>setSpeechRoute(e.target.value==="groq-whisper"?"groq-whisper":"local")}>
-          <option value="local">Private local recognition</option>
-          <option value="groq-whisper">Groq Whisper · external preview</option>
-        </select><small>Groq is optional, hands-free only; each listening session requires approval before any audio is captured.</small></>}
+        <select id="hush-listen-mode" value={listenMode} disabled={mode==="silent"||mode==="profile"||busy} onChange={e=>{const next=e.target.value==="once"?"once":"session";if(next==="once"&&speechRoute!=="local")return;setListenMode(next);}}><option value="session">Hands-free session</option><option value="once" disabled={speechRoute!=="local"}>One task (legacy native only)</option></select>
+        {(groqAvailable||localWhisperEdition)&&<><label className="hush-settings-line" htmlFor="hush-speech-route">Speech recognition</label>
+        <select id="hush-speech-route" value={speechRoute} disabled={mode!=="tasks"||busy||!!(activity&&activity.state!=="idle")} onChange={e=>{const route=e.target.value as VoiceRoute;setSpeechRoute(route);if(route!=="local")setListenMode("session");}}>
+          {localWhisperEdition&&<option value="local-whisper">Local model companion · recommended</option>}
+          <option value="local">{localWhisperEdition?"Legacy browser-local recognition (explicit alternate)":"Private local recognition"}</option>
+          {groqAvailable&&<option value="groq-whisper">Groq Whisper · external preview</option>}
+        </select><small>Model routes are hands-free only and require explicit setup/approval for each session. No automatic fallback to browser-native or another provider.</small></>}
         <div className="hush-settings-actions"><button disabled={busy} onClick={()=>choose("profile")}>My details</button><button disabled={busy} onClick={()=>choose("guide")}>Guide & queues</button><a href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy</a></div>
         <small>Hands-free: say “Hush” before each task. Keeps listening while tasks run; briefly pauses for its own speech. Stop or Silent ends listening. Reviews remain required.</small>
       </section>}

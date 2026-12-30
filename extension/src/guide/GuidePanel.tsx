@@ -1,3 +1,4 @@
+import {guardPanelTab,scopedSendMessage,scopedExecuteScript} from "../panel/target";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import type { UndoRef } from "../task/TaskPanel";
 import { describeStep, parseSteps, type GuidePreview, type GuideResult } from "./steps";
@@ -15,6 +16,7 @@ type Draft = {tabId: number; engine: EngineDescriptor; instruction: string; labe
 
 async function currentTab(): Promise<number> {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  guardPanelTab(tab);
   if (typeof tab?.id !== "number") throw new Error("Open an ordinary webpage first.");
   return tab.id;
 }
@@ -26,15 +28,15 @@ async function askPreview(plan: GuidePlan): Promise<Active> {
   await assertTab(plan.tabId);
   const message = { type: "HUSH_GUIDE_PREVIEW", step: plan.steps[plan.next], expectedPageKey: plan.pageKey };
   let response: GuidePreview | undefined;
-  try { response = await api.tabs.sendMessage(plan.tabId, message); }
+  try { response = await scopedSendMessage(api, plan.tabId, message); }
   catch {
     // Injection is only allowed before the first preview. No reinjection, retry,
     // or automatic continuation after a document changes mid-guide.
     if (plan.pageKey) throw new Error("The reviewed document is no longer accessible. Guide stopped.");
     try {
-      await api.scripting.executeScript({ target: { tabId: plan.tabId }, files: ["src/content-script.js"] });
+      await scopedExecuteScript(api,plan.tabId,["src/content-script.js"]);
       await assertTab(plan.tabId);
-      response = await api.tabs.sendMessage(plan.tabId, message);
+      response = await scopedSendMessage(api, plan.tabId, message);
     } catch { throw new Error("This browser page is restricted. Open an ordinary website."); }
   }
   await assertTab(plan.tabId);
@@ -42,7 +44,7 @@ async function askPreview(plan: GuidePlan): Promise<Active> {
   return response;
 }
 function cancelTab(tabId?: number) {
-  if (typeof tabId === "number") void api.tabs.sendMessage(tabId, {type:"HUSH_GUIDE_CANCEL"}).catch(() => {});
+  if (typeof tabId === "number") { try { void scopedSendMessage(api, tabId, {type:"HUSH_GUIDE_CANCEL"}).catch(() => {}); } catch { /* page activation ended */ } }
 }
 
 export function GuidePanel({onBusyChange, undoBridge}: {onBusyChange?: (busy:boolean)=>void; undoBridge?: MutableRefObject<UndoRef | null>} = {}) {
@@ -95,11 +97,11 @@ export function GuidePanel({onBusyChange, undoBridge}: {onBusyChange?: (busy:boo
       throw new Error("This task needs manual handling. No provider was contacted.");
     const tabId=await currentTab();
     let found: {ok:boolean;labels?:string;error?:string}|undefined;
-    try { found=await api.tabs.sendMessage(tabId,{type:"HUSH_GUIDE_DISCOVER"}); }
+    try { found=await scopedSendMessage(api, tabId,{type:"HUSH_GUIDE_DISCOVER"}); }
     catch {
-      await api.scripting.executeScript({target:{tabId},files:["src/content-script.js"]});
+      await scopedExecuteScript(api,tabId,["src/content-script.js"]);
       await assertTab(tabId);
-      found=await api.tabs.sendMessage(tabId,{type:"HUSH_GUIDE_DISCOVER"});
+      found=await scopedSendMessage(api, tabId,{type:"HUSH_GUIDE_DISCOVER"});
     }
     if (!found?.ok || typeof found.labels!=="string") throw new Error(found?.error||"Could not inspect permitted controls.");
     await assertTab(tabId);
@@ -136,7 +138,7 @@ export function GuidePanel({onBusyChange, undoBridge}: {onBusyChange?: (busy:boo
   async function runStep(current: GuidePlan, reviewed: Active) {
     await assertTab(current.tabId);
     if (stopRequested.current) throw new Error("Guide stopped before the next step.");
-    const result: GuideResult = await api.tabs.sendMessage(current.tabId, {type:"HUSH_GUIDE_EXECUTE",token:reviewed.token});
+    const result: GuideResult = await scopedSendMessage(api, current.tabId, {type:"HUSH_GUIDE_EXECUTE",token:reviewed.token});
     setPreview(null);
     if (!result || !result.ok) throw new Error(result?.error || "Step not verified.");
     if (result.undoId) setUndo({tabId:current.tabId,undoId:result.undoId});
@@ -184,7 +186,7 @@ export function GuidePanel({onBusyChange, undoBridge}: {onBusyChange?: (busy:boo
   async function undoEdit() {
     if (!undo) throw new Error("No current edit to undo.");
     await assertTab(undo.tabId);
-    const result: Receipt = await api.tabs.sendMessage(undo.tabId, {type:"HUSH_TASK_UNDO",undoId:undo.undoId});
+    const result: Receipt = await scopedSendMessage(api, undo.tabId, {type:"HUSH_TASK_UNDO",undoId:undo.undoId});
     if (!result?.ok) { setUndo(null); throw new Error(result?.error || "Undo could not be verified."); }
     setUndo(null); report("Previous text restored and verified.");
   }

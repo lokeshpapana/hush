@@ -14,36 +14,51 @@ persistent task history or a developer-operated data collection endpoint. The op
 
 ## Voice and Silent Mode
 
-Listening is an explicit user-started activity. Hush asks the browser to
-verify on-device speech recognition before starting and sets local-only
-recognition. A visible active microphone indicator, Stop and Cancel controls
-are provided. Speech is processed by the browser on the device, not uploaded
-by Hush; Hush does not record or retain an audio file. Browser microphone
-permission and an installed local language pack are required. If these are
-unavailable, Hush offers typing and never substitutes an online recognizer.
-A missing language pack may be installed only through the user's explicit
-Install local speech pack action. A hands-free session stays active while
-the visible panel is open and explicitly started; it stops on Stop, Silent,
-close/hidden, mode changes or recognition errors. The browser may pause and
-reconnect input, and it briefly disconnects during Hush's own spoken replies
-to prevent echo. The one-task dictation option is bounded. The live transcript
-is in memory; only final phrases beginning with “Hush” are queued, with a
-bounded waiting queue and serial processing. Accepted commands can start
-local task planning and requested deterministic reads/downloads. Website
-edits, guided actions, profile values and external provider sharing still
-require the applicable review; spoken commands cannot approve pending
-actions. The waiting queue is cleared when listening stops. No background
-microphone or automatic online fallback.
+Listening is always an explicit, visible user-started activity. The
+recommended speech route in this candidate is the separately installed
+local model companion. Hush requests microphone access only after you
+choose listening, enter the current pairing code shown by that companion,
+explicitly approve the optional localhost connection, and the paired
+service reports its verified offline model. It sends bounded 16 kHz mono
+PCM blocks solely to the exact paired service on
+`http://127.0.0.1:8878`. The companion is pinned to the actual extension
+origin and authenticates each request with a temporary pairing code.
+Audio and transcripts stay on the local computer; neither Hush nor the
+companion writes raw recordings or retains audio files. Model weights,
+runtime and API keys are not bundled. Installing or downloading a model is
+a separate owner choice. The local pairing code stays in memory and is
+not sent to a provider. The current Whisper Base companion supports final
+utterances; an explicitly installed streaming model may provide genuine
+interim text, if supported. Interim text is not executable.
 
-Spoken replies use only browser-reported local voices and are off by default.
-You can read an individual response, or explicitly enable spoken new task
-replies in the temporary settings panel. Choose a local voice, stop playback
-at any time, or select Silent Mode to disable speech and listening. Hush never
-uses external speech services or automatically enables spoken replies. Audio and microphone use are
-mutually exclusive. **Silent Chat is text-only**: it cannot access the
-microphone, play speech, inspect pages or execute browser actions. Like all
-model text, a chat message can be sent to a user-configured provider only
-after the disclosed approval.
+The optional host grant is for `http://127.0.0.1/*`; Chromium host match
+patterns do not restrict a port. Hush's speech code and extension connect
+policy restrict speech requests to port 8878. The grant is requested only
+at your explicit Pair and start action and can be revoked in browser
+settings. There is no general website host grant. Browser-native local
+speech remains a clearly labeled legacy alternate, requiring an installed
+local language pack and browser verification. It is never an automatic
+fallback. The proposed store package does not bundle or configure an
+external speech adapter.
+
+A visible listening indicator, Stop and Cancel controls are provided.
+Listening stops on Stop, Silent, closing or hiding the panel, changing
+modes or recognition errors. Paired model sessions are limited to 15
+minutes or five minutes without final speech. Hush briefly disconnects
+during its own local spoken replies to prevent echo. Only final phrases
+beginning with the exact wake phrase “Hush” or “Hey Hush” are eligible for
+the bounded serial waiting queue. Accepted commands can start reviewed
+local task planning and requested deterministic reads/downloads. Website
+edits, guided actions, profile values and external provider *text* sharing
+still require the applicable review; speech cannot approve pending
+actions. Stop clears pending speech and waiting commands. No background
+microphone or automatic cloud fallback.
+
+Spoken replies are optional, off by default, and use only browser-reported
+local voices. You can stop playback or choose Silent Mode at any time.
+**Silent Chat is text-only**: it cannot access the microphone, play speech,
+inspect pages or execute browser actions. A chat message is shared with a
+separately configured text provider only after exact approval.
 
 ## Private profile and form fills
 
@@ -76,9 +91,7 @@ values, headings, supported control labels/states and table contents.
 The extension uses this information in memory to review exact targets,
 verify steps and edits, check unchanged documents, allow eligible undo or
 produce a requested download. Page text can contain names, communications,
-or confidential information. Hush does not track browsing history, request
-persistent host access, read cookies, collect passwords/verification codes,
-or grant permission to all sites. Protected fields and restricted pages are
+or confidential information. Hush does not track browsing history, request persistent website host access, read cookies, collect passwords/verification codes, or grant permission to all sites. Its optional localhost speech grant is described above. The side panel is visible and uses user-approved active-tab access; switching pages or targets stops or invalidates pending review. Protected fields and restricted pages are
 refused. Hush does not click arbitrary buttons, site Send/Submit, purchases
 or credential controls. Guided click actions are confined to reviewed
 supported tabs or disclosure controls. Page scripts may still react to
@@ -120,7 +133,7 @@ No promise of universal redaction is made.
 ## Data retention and controls
 
 The extension does not transmit task data to the developer, collect
-persistent analytics, or retain an extension history across popup close. The optional encrypted profile persists locally until you edit or delete it, and can be locked at any time.
+persistent analytics, or retain an extension history across side-panel close. The optional encrypted profile persists locally until you edit or delete it, and can be locked at any time.
 In-memory review/undo state remains in the active document until replaced or
 navigation/reload. Downloads, clipboard copies, browser settings, local
 model caches and your optional provider setup remain subject to your own

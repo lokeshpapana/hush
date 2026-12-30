@@ -1,3 +1,4 @@
+import {guardPanelTab,scopedSendMessage,scopedExecuteScript} from "../panel/target";
 import { useEffect, useRef, useState, type MutableRefObject, type FormEvent, type ReactNode } from "react";
 import { planTask, resolveAssignments } from "./planner";
 import { GuidePanel } from "../guide/GuidePanel";
@@ -24,6 +25,7 @@ type Entry = { who: "You" | "Hush"; text: string };
 
 async function activeTabInfo():Promise<{tabId:number;url:string|null}> {
   const [tab] = await actionsApi.tabs.query({active:true,currentWindow:true});
+  guardPanelTab(tab);
   if(typeof tab?.id!=="number")throw Error("No active browser tab.");
   return {tabId:tab.id,url:typeof tab.url==="string"?tab.url:null};
 }
@@ -32,11 +34,11 @@ async function activeTab(): Promise<number> {return (await activeTabInfo()).tabI
 async function scanPage(): Promise<BoundPage> {
   const tabId = await activeTab();
   let reply: { ok: boolean; snapshot?: Snapshot; error?: string } | undefined;
-  try { reply = await actionsApi.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" }); } catch { /* inject once */ }
+  try { reply = await scopedSendMessage(actionsApi, tabId, { type: "HUSH_TASK_SCAN" }); } catch { /* inject once */ }
   if (!reply?.ok) {
     try {
-      await actionsApi.scripting.executeScript({ target: { tabId }, files: ["src/content-script.js"] });
-      reply = await actionsApi.tabs.sendMessage(tabId, { type: "HUSH_TASK_SCAN" });
+      await scopedExecuteScript(actionsApi,tabId,["src/content-script.js"]);
+      reply = await scopedSendMessage(actionsApi, tabId, { type: "HUSH_TASK_SCAN" });
     } catch { throw new Error("Hush cannot read this browser page. Open a regular webpage and retry."); }
   }
   if (!reply?.ok || !reply.snapshot) throw new Error(reply?.error || "Could not scan the active page.");
@@ -127,7 +129,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
 
   async function exportOne(page: BoundPage, selected: string) {
     await ensureTab(page.tabId);
-    const receipt: ExportReceipt = await actionsApi.tabs.sendMessage(page.tabId, { type: "HUSH_TASK_EXPORT", snapshotId: page.snapshot.id, tableId: selected });
+    const receipt: ExportReceipt = await scopedSendMessage(actionsApi, page.tabId, { type: "HUSH_TASK_EXPORT", snapshotId: page.snapshot.id, tableId: selected });
     if (!receipt?.ok || !receipt.text) throw new Error(receipt?.error || "Table export failed.");
     await ensureTab(page.tabId);
     const name = safeName(page.snapshot.title, selected + ".csv");
@@ -161,7 +163,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       mutations = [{ fieldId: target, value: pending.text }];
     }
     await ensureTab(pending.page.tabId);
-    const result: Receipt = await actionsApi.tabs.sendMessage(pending.page.tabId, {
+    const result: Receipt = await scopedSendMessage(actionsApi, pending.page.tabId, {
       type: "HUSH_TASK_APPLY", snapshotId: pending.page.snapshot.id, mutations,
     });
     if (!result?.ok || result.applied < 1 || !result.undoId) throw new Error(result?.error || "No verified field changes.");
@@ -172,7 +174,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   async function undoLast() {
     if (!lastUndo) throw new Error("No current edit to undo.");
     await ensureTab(lastUndo.tabId);
-    const result: Receipt = await actionsApi.tabs.sendMessage(lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
+    const result: Receipt = await scopedSendMessage(actionsApi, lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
     if (!result?.ok) { setLastUndo(null); throw new Error(result?.error || "Undo failed; inspect the page."); }
     setLastUndo(null); resetTask(); report(`Restored and verified ${result.applied} field${result.applied === 1 ? "" : "s"}.`);
   }

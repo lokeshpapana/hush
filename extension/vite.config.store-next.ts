@@ -13,6 +13,6 @@ export default defineConfig({
       outfile: "dist-edge-store-next/src/content-script.js", format: "iife", target: "chrome114",
     }),
   }],
-  define: { __HUSH_DEV_PROVIDER_GROUP__: "true" },
+  define: { __HUSH_DEV_PROVIDER_GROUP__: "true", __HUSH_LOCAL_WHISPER_COMPANION__: "true" },
   build: { outDir: "dist-edge-store-next", minify: "esbuild", cssCodeSplit: false },
 });

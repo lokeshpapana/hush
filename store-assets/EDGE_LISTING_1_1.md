@@ -4,10 +4,8 @@ India distribution; preserve current 1.0 version until certification. No new
 fee or subscription.
 
 ## Store description
-Get everyday browser tasks done with Hush Lite. Type a task or start an
-on-device listening session when your browser supports local speech. Say “Hush” followed by a task in a hands-free session; local commands queue
-while Hush works. The translucent activity panel shows real mic status, live
-transcript, task progress, review and result. Review an exact form edit or
+Get everyday browser tasks done with Hush Lite. Type a task or explicitly pair a separately installed local speech model companion. Hush opens a visible browser side panel for reviewed tasks. Say “Hush” followed by a task in a hands-free session; local commands queue
+while Hush works. The translucent activity panel shows real mic status, recognized transcript, task progress, review and result. Live interim transcription is shown only when the installed model actually supplies it. Review an exact form edit or
 a sequence of supported page steps before applying. Hush highlights its reviewed targets, verifies supported edits and
 can undo eligible text changes. Export visible tables as CSV and save text.
 No account, model or API key is needed for these deterministic browser tasks.
@@ -18,21 +16,18 @@ using your existing local model or approved, configured providers. For
 approved provider groups, Hush reviews each exact destination and only
 attempts permitted temporary-error fallback. External quotas and billing
 depend on your provider account; do not enable accounts with paid overages.
-Voice requires browser support, an installed local language pack and
-microphone permission. Hush does not capture audio in the background and
-does not fall back to cloud speech.
+Voice requires an explicitly installed local model companion, current pairing code, optional localhost permission and microphone permission. The model and its runtime are not bundled. Legacy browser-local speech is an explicitly selected alternate, never a fallback. Hush does not capture audio in the background and does not fall back to cloud speech.
 
 My details in Settings is an optional encrypted local profile. Enter and edit ordinary contact values, review the exact form destination and proposed values, and answer or skip unfamiliar fields. Choose whether a new answer is added to your profile. Its values are never automatically sent to model providers. Hush does not automate password or verification entry, payments, arbitrary
 buttons or Send/Submit. Websites may independently react to reviewed edits.
 
 ## Permissions and privacy disclosures
 - activeTab: current tab only, at user request, exact target preview/readback.
-- scripting: inject packaged task/guide handlers only into the user-approved
-  active tab. No persistent host permissions, history, analytics, cookies,
-  remote code or background microphone.
+- scripting: inject packaged task/guide handlers only into the user-approved active tab.
+- sidePanel: present visible task, review and listening controls; closing or hiding ends listening.
+- Optional localhost permission `http://127.0.0.1/*`: requested at explicit local model pairing. The actual speech service is fixed at `http://127.0.0.1:8878`; exact extension-origin pairing required. No general website host permission, history, analytics, cookies, remote code or background microphone.
 - Data accessed: webpage content and metadata, visible/eligible labels/values,
-  user-provided text and local speech transcripts, in memory. Browser mic
-  access is explicitly started and local only. Optional user-approved
+  user-provided text and local speech transcripts, in memory. Explicit microphone access sends bounded PCM only to the paired localhost service; no raw audio persistence or developer collection. Optional user-approved
   external provider text transmission, no developer collection or retention.
 - Private privacy contact remains the owner's previously approved address.
 - [1.1 privacy notice](PRIVACY_1_1.md) must be available through a publicly
@@ -45,9 +40,8 @@ buttons or Send/Submit. Websites may independently react to reviewed edits.
    exact sequence; verify each step and no Submit or payment actions.
 3. Check protected fields and restricted pages are refused; stale targets
    and failed steps stop. Dismiss receipts.
-4. Start local listening on a compatible browser/device with an installed local
-   language pack. Say two distinct Hush-prefixed tasks while a review is pending;
-   check the live transcript, queue and verified serial processing. No voice approval
+4. Install and start the optional local speech companion for the actual extension origin. Review the setup and pair manually; absent/invalid services never start a microphone or fall back. Say two distinct Hush-prefixed tasks while a review is pending;
+   check recognized transcript (genuine interim only if model supports it), queue and verified serial processing. No voice approval
    of pending actions. Stop clears waiting tasks. Verify Silent stops listening and
    playback; local spoken response temporarily suspends then resumes the mic.
 5. Optional AI requires separate local companion setup. Without it, the UI
