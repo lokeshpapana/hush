@@ -1,0 +1,61 @@
+import { useEffect, useRef, useState } from "react";
+import { ListeningSession, VoiceInput, type VoiceState } from "./voice";
+
+type VoiceMode = "once" | "session" | null;
+
+export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task" }: { onTranscript: (text: string) => void; disabled: boolean; reviewLabel?: string }) {
+  const [state, setState] = useState<VoiceState>("idle");
+  const [mode, setMode] = useState<VoiceMode>(null);
+  const [notice, setNotice] = useState("Start listening, speak your task, and stop to review the transcript. You can always edit it.");
+  const voice = useRef<VoiceInput | null>(null);
+  const session = useRef<ListeningSession | null>(null);
+  const owner = useRef(Symbol("hush-voice-control"));
+  const callback = useRef(onTranscript);
+  callback.current = onTranscript;
+  useEffect(() => {
+    const update = (next: VoiceState, message: string) => {
+      setState(next); if (next === "idle") setMode(null);
+      setNotice(message.replace("choose Do task", "choose " + reviewLabel));
+    };
+    const input = new VoiceInput(update, text => callback.current(text));
+    const listening = new ListeningSession(update, text => callback.current(text));
+    voice.current = input; session.current = listening;
+    const cancelAll = (notice: string) => { input.cancel(notice); listening.cancel(notice); };
+    const cancelForReading = () => cancelAll("Dictation cancelled for read-aloud.");
+    const cancelForClosing = () => cancelAll("Dictation stopped because the popup closed or became inactive.");
+    const cancelForVisibility = () => { if (document.visibilityState !== "visible") cancelForClosing(); };
+    const cancelForOtherVoice = (event:Event) => { if ((event as CustomEvent).detail !== owner.current) cancelAll("Listening switched to another task input."); };
+    window.addEventListener("hush-other-voice-start", cancelForOtherVoice);
+    window.addEventListener("hush-read-aloud-start", cancelForReading);
+    window.addEventListener("pagehide", cancelForClosing);
+    document.addEventListener("visibilitychange", cancelForVisibility);
+    return () => { window.removeEventListener("hush-other-voice-start", cancelForOtherVoice); window.removeEventListener("hush-read-aloud-start", cancelForReading); window.removeEventListener("pagehide", cancelForClosing); document.removeEventListener("visibilitychange", cancelForVisibility); input.dispose(); listening.dispose(); voice.current = null; session.current = null; };
+  }, [reviewLabel]);
+  useEffect(() => { if (disabled && state !== "idle") { voice.current?.cancel(); session.current?.cancel(); } }, [disabled, state]);
+  function begin(next: Exclude<VoiceMode, null>) {
+    if (disabled || state !== "idle" || document.visibilityState !== "visible") return;
+    window.dispatchEvent(new CustomEvent("hush-other-voice-start",{detail:owner.current}));
+    window.dispatchEvent(new Event("hush-dictation-start"));
+    setMode(next);
+    if (next === "once") void voice.current?.start(navigator.language || "en-US");
+    else void session.current?.start(navigator.language || "en-US");
+  }
+  const active = state !== "idle";
+  return <div className="hush-voice" aria-label="Voice listening">
+    {!active && <>
+      <button className="hush-task-primary" type="button" disabled={disabled} onClick={() => begin("session")}>Start listening session</button>
+      <button type="button" disabled={disabled} onClick={() => begin("once")}>Dictate one task</button>
+      <p>Continuous local listening while this panel is open; stop anytime. Safety limits: 15 minutes or 5 minutes without final speech. Review your transcript before taking action.</p>
+    </>}
+    {active && <>
+      <span className="hush-mic-indicator" role="status">{state === "checking" ? "Checking local microphone support" : state === "finishing" ? "Stopping microphone" : "Mic session active"}</span>
+      <button type="button" className="hush-mic-stop" disabled={state === "finishing"} onClick={() => {
+        if (mode === "session") session.current?.stop();
+        else if (state === "listening") voice.current?.stop();
+        else voice.current?.cancel();
+      }}>{mode === "session" ? "Stop listening" : "Stop dictation"}</button>
+      <button type="button" onClick={() => { voice.current?.cancel(); session.current?.cancel(); }}>Cancel dictation</button>
+    </>}
+    <p aria-live="polite">{notice}</p>
+  </div>;
+}
