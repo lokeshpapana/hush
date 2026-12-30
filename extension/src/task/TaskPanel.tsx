@@ -18,7 +18,7 @@ type Pending =
   | { kind: "tables"; page: BoundPage }
   | { kind: "provider"; page: BoundPage; engine: EngineDescriptor; request: Generation; source: string }
   | { kind: "generated"; page: BoundPage; text: string; mode: ActionKind; model: string; method: ResultMethod; timingMs: number; engine: EngineDescriptor };
-type UndoRef = { tabId: number; undoId: string };
+export type UndoRef = { tabId: number; undoId: string };
 type Entry = { who: "You" | "Hush"; text: string };
 
 async function activeTab(): Promise<number> {
@@ -56,8 +56,10 @@ function download(text: string, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void } = {}) {
+export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange, compactBar }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void; compactBar?: (setText: (text:string)=>void, disabled:boolean, expanded:boolean, toggle:()=>void)=>ReactNode } = {}) {
   const [command, setCommand] = useState("");
+  const [expanded,setExpanded]=useState(false);
+  const compact=!!compactBar;
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [target, setTarget] = useState("");
@@ -65,7 +67,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   const [tableId, setTableId] = useState("");
   const [lastUndo, setUndoState] = useState<UndoRef | null>(() => undoBridge?.current ?? null);
   function setLastUndo(value: UndoRef | null) { if (undoBridge) undoBridge.current = value; setUndoState(value); }
-  const [notice, setNotice] = useState("Tell Hush what to do on this page.");
+  const [notice, setNotice] = useState(compact ? "" : "Tell Hush what to do on this page.");
   const [error, setError] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [lastExport, setLastExport] = useState<{ name: string; detail: string } | null>(null);
@@ -145,7 +147,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   function run(raw: string) {
     if (busy) return;
     const request = raw.trim();
-    log("You", request); setCommand("");
+    log("You", request); setCommand(""); if(compact)setExpanded(false);
     void perform(async () => {
       const plan = planTask(request);
       if (plan.kind === "control") {
@@ -239,23 +241,24 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
 
   const isDraft = pending?.kind === "generated" && (pending.mode === "draft_reply" || pending.mode === "draft_text");
   return (
-    <section className="hush-task-panel" aria-label="Hush tasks">
-      <header>{friendly ? <><span className="hush-task-eyebrow">YOUR BROWSER WORKSPACE</span><h1>Let’s get things done.</h1><p>Start listening or type a task. You decide whether to hear a response.</p></> : <><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></>}</header>
-      <form onSubmit={submit} className="hush-task-form">
-        {friendly && commandAddon?.(setCommand, busy)}
+    <section className={"hush-task-panel"+(compact?" hush-compact-tasks":"")} aria-label="Hush tasks">
+      {compact && compactBar?.(text=>{setCommand(text);setExpanded(true);},busy,expanded,()=>setExpanded(v=>!v))}
+      {!compact && <header>{friendly ? <><span className="hush-task-eyebrow">YOUR BROWSER WORKSPACE</span><h1>Let’s get things done.</h1><p>Start listening or type a task. You decide whether to hear a response.</p></> : <><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></>}</header>}
+      {(!compact || expanded) && <form onSubmit={submit} className="hush-task-form hush-command-form">
+        {!compact && friendly && commandAddon?.(setCommand, busy)}
         <label htmlFor="hush-task-command">{friendly ? "Transcript / typed task" : "Task"}</label>
-        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3}
+        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={compact?1:3}
           placeholder="Fill Feedback with Clear and practical examples." disabled={busy}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (command.trim()) run(command); } }} />
-        {!friendly && commandAddon?.(setCommand, busy)}
+        {!compact && !friendly && commandAddon?.(setCommand, busy)}
         <button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : "Do task"}</button>
-      </form>
-      <div className="hush-task-chips" aria-label="Quick actions">
+      </form>}
+      {(!compact || expanded) && <div className="hush-task-chips" aria-label="Quick actions">
         <button onClick={() => run("Export table")} disabled={busy}>Export table</button>
         <button onClick={() => run("Summarize this page")} disabled={busy}>Summarize</button>
         <button onClick={() => run("Save page text")} disabled={busy}>Save text</button>
         <button onClick={() => setCommand("Draft a reply ")} disabled={busy}>Draft reply</button>
-      </div>
+      </div>}
       {(!friendly || notice) && <p role={error ? "alert" : "status"} className={"hush-task-notice" + (error ? " hush-task-error" : "")}>{notice}</p>}
       {friendly && notice && !busy && !pending && <button onClick={()=>setNotice("")}>Dismiss status</button>}
       {pending?.kind === "fill" && (
@@ -320,7 +323,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p>{friendly && <button disabled={busy} onClick={()=>setLastExport(null)}>Dismiss summary</button>}</div>}
       {lastUndo && <button disabled={busy} onClick={() => void perform(undoLast)}>Undo last edit</button>}
       {entries.length > 0 && <details className="hush-task-log"><summary>Task history</summary>{entries.map((e, i) => <p key={i}><strong>{e.who}:</strong> {e.text}</p>)}</details>}
-      <footer>No model is required for page actions. Optional lightweight AI: run_lite_actions.bat (provider approval required). Private offline AI: run_actions.bat --model lite (cached weights required). No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>
+      {(!compact || expanded) && <footer>No model is required for page actions. Optional lightweight AI: run_lite_actions.bat (provider approval required). Private offline AI: run_actions.bat --model lite (cached weights required). No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this popup.</footer>}
     </section>
   );
 }

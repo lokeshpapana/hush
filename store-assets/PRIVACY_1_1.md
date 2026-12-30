@@ -12,7 +12,7 @@ model-generated drafts require a separately configured compatible local
 companion. The extension does not use an analytics SDK, remote scripts,
 persistent extension storage or a developer-operated data collection endpoint.
 
-## Voice and Silent Chat
+## Voice and Silent Mode
 
 Listening is an explicit user-started activity. Hush asks the browser to
 verify on-device speech recognition before starting and sets local-only
@@ -28,9 +28,11 @@ It stops on close/hidden, mode changes, recognition errors, or after at most
 in memory for the user to edit and review. No spoken instruction executes
 before the user separately approves the corresponding task.
 
-Spoken replies are opt-in per response using only a browser voice identified
-as local. You can stop playback. Hush does not automatically speak received
-responses or use an external speech service. Audio and microphone use are
+Spoken replies use only browser-reported local voices and are off by default.
+You can read an individual response, or explicitly enable spoken new task
+replies in the temporary settings panel. Choose a local voice, stop playback
+at any time, or select Silent Mode to disable speech and listening. Hush never
+uses external speech services or automatically enables spoken replies. Audio and microphone use are
 mutually exclusive. **Silent Chat is text-only**: it cannot access the
 microphone, play speech, inspect pages or execute browser actions. Like all
 model text, a chat message can be sent to a user-configured provider only

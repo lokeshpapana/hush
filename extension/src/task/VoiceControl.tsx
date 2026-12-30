@@ -3,7 +3,7 @@ import { ListeningSession, VoiceInput, type VoiceState } from "./voice";
 
 type VoiceMode = "once" | "session" | null;
 
-export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task" }: { onTranscript: (text: string) => void; disabled: boolean; reviewLabel?: string }) {
+export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task", compact=false, preferredMode="session" }: { onTranscript: (text: string) => void; disabled: boolean; reviewLabel?: string; compact?: boolean; preferredMode?: "once"|"session" }) {
   const [state, setState] = useState<VoiceState>("idle");
   const [mode, setMode] = useState<VoiceMode>(null);
   const [notice, setNotice] = useState("Start listening, speak your task, and stop to review the transcript. You can always edit it.");
@@ -41,6 +41,17 @@ export function VoiceControl({ onTranscript, disabled, reviewLabel = "Do task" }
     else void session.current?.start(navigator.language || "en-US");
   }
   const active = state !== "idle";
+  if(compact) {
+    const stop=()=>{if(mode==="session")session.current?.stop();else if(state==="listening")voice.current?.stop();else voice.current?.cancel();};
+    return <div className="hush-mini-listen" aria-label="Voice listening" title={notice}>
+      <button type="button" className={"hush-listen-pill"+(active?" is-listening":"")} aria-label={active?"Stop listening":"Start listening session"} disabled={disabled||state==="finishing"} onClick={active?stop:()=>begin(preferredMode)}>
+        <span className="hush-listen-dot" aria-hidden="true"/><span>{state==="checking"?"Checking":state==="finishing"?"Stopping":active?"Listening":"Listen"}</span>{active&&<span aria-hidden="true">■</span>}
+      </button>
+      {active&&<button type="button" className="hush-mini-cancel" aria-label="Cancel listening" title="Discard transcript" onClick={()=>{voice.current?.cancel();session.current?.cancel();}}>×</button>}
+      <span className="hush-sr-only" role="status">{notice}</span>
+      {!active&&/unavailable|not supported|denied|could not|timed out|error/i.test(notice)&&<span className="hush-mini-voice-alert" role="alert">Voice unavailable. Type instead.</span>}
+    </div>;
+  }
   return <div className="hush-voice" aria-label="Voice listening">
     {!active && <>
       <button className="hush-task-primary" type="button" disabled={disabled} onClick={() => begin("session")}>Start listening session</button>

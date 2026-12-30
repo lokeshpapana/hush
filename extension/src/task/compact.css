@@ -1,0 +1,47 @@
+/* Deliberately compact: one restrained bar, small controls, details only on demand. */
+:root{color-scheme:dark}
+body:has(.hush-compact-shell){margin:0;background:transparent}
+.hush-task-shell.hush-compact-shell{
+  width:354px;max-width:100vw;max-height:460px;padding:5px;
+  background:rgba(23,29,31,.94);color:#f1f3f2;border:1px solid rgba(207,221,216,.23);
+  border-radius:13px;box-shadow:0 4px 18px #0003;font:12px/1.35 system-ui,-apple-system,sans-serif;
+  backdrop-filter:blur(14px);overflow:auto;
+}
+.hush-compact-shell .hush-task-panel{padding:0;gap:6px}
+.hush-compact-shell nav.hush-mini-bar{display:flex;align-items:center;gap:5px;position:relative;top:auto;z-index:1;min-height:34px;padding:0 2px;background:none;border:0}
+.hush-mini-brand{flex:0 0 24px;font-size:22px;line-height:1;font-weight:730;letter-spacing:-2px;padding:0 3px;color:#f1f3f0}
+.hush-mini-brand span{color:#90c7b6}
+.hush-compact-shell .hush-mini-bar button{flex:none;font:600 12px/1.1 system-ui;padding:6px 8px;border:1px solid transparent;background:transparent;border-radius:8px;color:#e7ece9;min-height:30px;white-space:nowrap}
+.hush-compact-shell .hush-mini-bar button:hover:not(:disabled),.hush-compact-shell .hush-mini-bar button:focus-visible{background:#ffffff10;border-color:#ffffff30;outline:none}
+.hush-mini-listen{display:flex;gap:1px;align-items:center;position:relative;flex:1 1 auto;min-width:0}
+.hush-compact-shell .hush-mini-bar .hush-listen-pill{display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid #94a99e36;background:#ffffff08}
+.hush-listen-dot,.hush-silent-dot{width:7px;height:7px;border-radius:50%;background:#8c9591;display:inline-block;flex:none}
+.hush-compact-shell .hush-mini-bar .is-listening{background:#376b594d;border-color:#75c7a97a;color:#def7ec}
+.hush-listen-pill.is-listening .hush-listen-dot{background:#83d6b2;box-shadow:0 0 0 3px #83d6b220}
+.hush-compact-shell .hush-mini-bar .hush-mini-cancel{padding:4px;font-size:16px}
+.hush-compact-shell .hush-mini-bar .hush-mini-icon{display:grid;place-items:center;width:30px;padding:0;font-size:15px;color:#cbd4cf}
+.hush-compact-shell .hush-mini-bar .hush-mini-silent{display:flex;align-items:center;gap:6px;margin-left:auto;font-weight:600}
+.hush-compact-shell .hush-mini-bar .is-silent{color:#e0b98d;background:#e0b98d14;border-color:#e0b98d45}
+.hush-mini-silent.is-silent .hush-silent-dot{background:#e0b98d}
+.hush-mini-mode{color:#a8b6b0;font-size:11px}
+.hush-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.hush-mini-voice-alert{position:absolute;top:35px;left:0;z-index:4;min-width:180px;padding:6px 9px;border-radius:7px;background:#2a3533;color:#e8eeeb;box-shadow:0 4px 8px #0005}
+.hush-compact-shell:has(.hush-mini-voice-alert){min-height:84px}
+.hush-mini-options{display:grid;gap:8px;border-top:1px solid #ffffff17;padding:9px 8px 10px;margin:0 2px;font-size:12px}
+.hush-settings-header,.hush-settings-line,.hush-settings-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hush-settings-header strong{font-weight:650}.hush-compact-shell .hush-settings-header button{padding:2px 6px;background:none;border:0;font-size:17px}
+.hush-mini-options select{background:#161e20;color:#e8eeeb;border:1px solid #ffffff27;border-radius:6px;font:inherit;padding:6px 8px;width:100%}
+.hush-mini-options input{accent-color:#79bc9e}.hush-mini-options small{font-size:10.5px;color:#afbbb5;line-height:1.45}
+.hush-settings-actions a{color:#add9c5;font-size:11px}.hush-settings-actions button{padding:5px 8px;background:#ffffff09;border:1px solid #ffffff24;font-size:11px}
+.hush-compact-shell .hush-task-panel:not(.hush-compact-tasks){padding:9px}
+.hush-compact-shell .hush-command-form{padding:4px 3px 0}
+.hush-compact-shell .hush-task-form textarea{min-height:32px;padding:7px 8px;border-radius:7px;background:#151c1e;border-color:#ffffff25}
+.hush-compact-shell .hush-task-panel button.hush-task-primary:not(.hush-listen-pill){background:#a6cdbc;border-color:#accfbe;color:#182622;font-weight:650}
+.hush-compact-shell .hush-task-notice{background:#ffffff07;border:0;margin:0;padding:6px 7px;color:#d9e4de;font-size:11px}
+.hush-compact-shell .hush-task-error{color:#ffd3c9;background:#d36b4d13}
+.hush-compact-shell .hush-task-card{background:#20282a;border-color:#ffffff1c;padding:9px}
+.hush-compact-shell .hush-task-card p,.hush-compact-shell .hush-task-panel footer{color:#b3c0b9}
+.hush-compact-shell .hush-task-chips button,.hush-compact-shell .hush-task-panel>button{padding:5px 8px;font-size:11px}
+.hush-compact-shell .hush-task-log{padding-left:7px;color:#aebeb6;font-size:10px}
+@media(prefers-reduced-transparency:reduce){.hush-task-shell.hush-compact-shell{background:#171d1f;backdrop-filter:none}}
+@media(forced-colors:active){.hush-task-shell.hush-compact-shell{background:Canvas;color:CanvasText;border:1px solid CanvasText}.hush-compact-shell button{color:ButtonText;border:1px solid ButtonText}.hush-listen-dot,.hush-silent-dot{background:currentColor}}

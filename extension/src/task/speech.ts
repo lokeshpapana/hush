@@ -13,14 +13,14 @@ export class SpeechOutput {
   constructor(private readonly update: (state: SpeechState, notice: string) => void, private readonly detect = localSpeech) {}
   stop(notice = "Reading stopped.") { clearTimeout(this.timer); const old = this.active; this.active = undefined; if (old) { old.utterance.onend = null; old.utterance.onerror = null; try { old.api.cancel(); } catch { /* already stopped */ } } this.update("idle", notice); }
   dispose() { clearTimeout(this.timer); const old = this.active; this.active = undefined; if (old) { old.utterance.onend = null; old.utterance.onerror = null; try { old.api.cancel(); } catch { /* already stopped */ } } }
-  read(text: string, language: string) {
+  read(text: string, language: string, preferredVoice?: string) {
     if (this.active) return;
     if (!text.trim() || Array.from(text).length > 2000) return this.update("idle", "Choose a response of 2,000 characters or less to read aloud.");
     try {
       const speech = this.detect();
       if (!speech) return this.update("idle", "Local read-aloud is unavailable in this browser.");
       const voices = speech.api.getVoices().filter(v => v.localService === true);
-      const voice = voices.find(v => v.lang.toLowerCase() === language.toLowerCase()) || voices.find(v => v.lang.split("-")[0].toLowerCase() === language.split("-")[0].toLowerCase());
+      const voice = preferredVoice ? voices.find(v=>v.voiceURI===preferredVoice) : (voices.find(v => v.lang.toLowerCase() === language.toLowerCase()) || voices.find(v => v.lang.split("-")[0].toLowerCase() === language.split("-")[0].toLowerCase()));
       if (!voice) return this.update("idle", "No matching on-device voice is available. Try again after a local voice is installed, or read the response. No online voice fallback.");
       const utterance = speech.create(text);
       utterance.voice = voice as SpeechSynthesisVoice;

@@ -19,3 +19,18 @@ voices=[];output.read("A response","en-IN");assert.equal(sent.length,1);
 voices=[local];output.read("   ","en-IN");assert.equal(sent.length,1);
 output.read("A response","en-IN");const late=sent.at(-1).onend;output.dispose();assert.equal(sent.at(-1).onend,null);assert.equal(cancelled,2);late();assert.equal(cancelled,2);
 console.log("Local output: explicit local voice only, stop, remote/empty/no input refusal and disposal passed (mock).");
+
+const selected={localService:true,lang:"fr-FR",voiceURI:"chosen"};
+const another={localService:true,lang:"en-IN",voiceURI:"other"};
+const remoteSelected={localService:false,lang:"en-IN",voiceURI:"cloud"};
+voices=[another,selected,remoteSelected];
+const before=sent.length;
+output.read("Preferred voice","en-IN","chosen");
+assert.equal(sent.at(-1).voice,selected);
+assert.equal(sent.length,before+1);
+output.stop();
+output.read("Never remote","en-IN","cloud");
+assert.equal(sent.length,before+1);
+output.read("Missing voice","en-IN","missing");
+assert.equal(sent.length,before+1);
+console.log("Explicit local voice choice and no fallback for invalid selection passed.");

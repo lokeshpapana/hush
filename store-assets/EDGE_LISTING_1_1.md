@@ -12,8 +12,7 @@ can undo eligible text changes. Export visible tables as CSV and save text.
 No account, model or API key is needed for these deterministic browser tasks.
 
 Choose Silent Chat for text-only answers with an optional configured
-companion, or request a local spoken response. Hush never automatically
-speaks. The optional companion can generate drafts, summaries and answers
+companion, or request a local spoken response. Spoken new task replies are off by default. Enable them yourself, choose an available on-device voice, or use Silent Mode. The optional companion can generate drafts, summaries and answers
 using your existing local model or approved, configured providers. For
 approved provider groups, Hush reviews each exact destination and only
 attempts permitted temporary-error fallback. External quotas and billing
