@@ -47,7 +47,7 @@ def run(exe,edition):
         with tempfile.TemporaryDirectory(prefix="hush-guide-") as td, sync_playwright() as pw:
             root=Path(td)
             ext=root/"extension"
-            shutil.copytree(ROOT/("dist-lite" if edition=="lite" else "dist"),ext)
+            shutil.copytree(ROOT/{"lite":"dist-lite","full":"dist","store-next":"dist-edge-store-next"}[edition],ext)
             manifest=json.loads((ext/"manifest.json").read_text())
             assert set(manifest["permissions"])=={"activeTab","scripting"}
             assert manifest.get("host_permissions")==[]
@@ -65,6 +65,25 @@ def run(exe,edition):
                 popup.goto("chrome-extension://"+eid+"/"+manifest["action"]["default_popup"])
                 url=f"http://127.0.0.1:{server.server_port}/"
                 web.goto(url);web.bring_to_front()
+                if edition == "store-next":
+                    assert manifest["version"] == "1.1.0"
+                    expect(popup.get_by_role("button",name="Start listening session")).to_be_visible()
+                    expect(popup.get_by_role("button",name="Suggestions",exact=True)).to_have_count(0)
+                    # Store packet keeps Tasks edit/undo across mode switch.
+                    popup.locator("#hush-task-command").fill("Fill Feedback with Store receipt")
+                    popup.get_by_role("button",name="Do task").click()
+                    popup.get_by_role("button",name="Apply reviewed edits").click()
+                    expect(web.locator("#feedback")).to_have_value("Store receipt")
+                    popup.get_by_role("button",name="Silent chat",exact=True).click()
+                    expect(popup.get_by_role("heading",name="Chat without actions")).to_be_visible()
+                    expect(popup.get_by_role("button",name="Start listening session")).to_have_count(0)
+                    expect(popup.get_by_role("button",name="Read aloud")).to_have_count(0)
+                    popup.get_by_role("button",name="Tasks",exact=True).click()
+                    popup.get_by_role("button",name="Undo last edit").click()
+                    expect(web.locator("#feedback")).to_have_value("Old")
+                    print("PASS store-next voice-first layout, Tasks edit, text-only silent mode, mode-switch undo")
+                    support=popup.evaluate("() => {const C=globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition;return {constructor:!!C,available:typeof C?.available==='function',processLocally:!!C&&'processLocally' in C.prototype};}")
+                    print("Actual browser local speech feature detection:",support)
                 popup.get_by_role("button",name="Guide",exact=True).click()
                 expect(popup.get_by_role("heading",name="Take it step by step")).to_be_visible()
                 def start(steps):
@@ -124,5 +143,5 @@ def run(exe,edition):
     finally:server.shutdown();server.server_close()
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("--browser-executable",default="/usr/bin/chromium");p.add_argument("--edition",default="lite",choices=["lite","full"])
+    p=argparse.ArgumentParser();p.add_argument("--browser-executable",default="/usr/bin/chromium");p.add_argument("--edition",default="lite",choices=["lite","full","store-next"])
     args=p.parse_args();run(args.browser_executable,args.edition)

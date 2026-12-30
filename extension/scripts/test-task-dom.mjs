@@ -82,3 +82,16 @@ assert.equal(csv.text,`"Item","Qty"\r\n"Widget, ""special""","7"\r\n"'=2+2","9"\
 tables[0].rows[2].cells[1].innerText="10";
 assert.equal(exportTable(snap.id,snap.tables[0].id).ok,false);
 console.log("Exact apply/readback/undo and byte-for-byte CSV export with formula escaping passed (synthetic DOM).");
+
+// Source/selection cap is now measured in code points, not UTF-16 units.
+const sourceBoundary="a".repeat(5999)+"😀";
+const visibleParent=new Element("article");
+document.body=visibleParent;
+globalThis.NodeFilter={SHOW_TEXT:4};
+document.createTreeWalker=()=>{let done=false;return {nextNode(){if(done)return null;done=true;return {parentElement:visibleParent,textContent:sourceBoundary+"b"};}};};
+window.getSelection=()=>({anchorNode:{parentElement:visibleParent},focusNode:{parentElement:visibleParent},toString:()=>sourceBoundary+"b"});
+snap=scan();
+assert.equal(snap.pageText,sourceBoundary);
+assert.equal(snap.selectedText,sourceBoundary);
+assert.equal(Array.from(snap.pageText).length,6000);
+console.log("Source and selected text preserve complete Unicode code points at the 6000-character cap.");

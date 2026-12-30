@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type MutableRefObject, type FormEvent, type ReactNode } from "react";
 import { planTask, resolveAssignments } from "./planner";
 import { GuidePanel } from "../guide/GuidePanel";
 import { inspectEngine, generateText, providerLabel, resolveProviderRoutes, type EngineDescriptor, type ResultMethod } from "./model";
@@ -56,14 +56,15 @@ function download(text: string, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function TaskPanel({ commandAddon, responseAddon, friendly = false }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean } = {}) {
+export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void } = {}) {
   const [command, setCommand] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [target, setTarget] = useState("");
   const [pairingCode, setPairingCode] = useState("");
   const [tableId, setTableId] = useState("");
-  const [lastUndo, setLastUndo] = useState<UndoRef | null>(null);
+  const [lastUndo, setUndoState] = useState<UndoRef | null>(() => undoBridge?.current ?? null);
+  function setLastUndo(value: UndoRef | null) { if (undoBridge) undoBridge.current = value; setUndoState(value); }
   const [notice, setNotice] = useState("Tell Hush what to do on this page.");
   const [error, setError] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -97,14 +98,14 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false }: { c
     await ensureTab(pending.page.tabId);
     const name = safeName(pending.page.snapshot.title, pending.mode + ".txt");
     download(pending.text, name, "text/plain;charset=utf-8");
-    const detail = `${pending.text.length} characters. Check browser Downloads.`;
+    const detail = `${Array.from(pending.text).length} characters. Check browser Downloads.`;
     setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`);
   }
 
   async function copyGenerated() {
     if (!pending || pending.kind !== "generated") throw new Error("No generated text to copy.");
     await navigator.clipboard.writeText(pending.text);
-    report(`Copied ${pending.text.length} characters to clipboard.`);
+    report(`Copied ${Array.from(pending.text).length} characters to clipboard.`);
   }
 
   async function applyPending() {
@@ -135,10 +136,10 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false }: { c
 
   async function perform(action: () => void | Promise<void>) {
     if (busy) return;
-    setBusy(true); setError(false);
+    setBusy(true); onBusyChange?.(true); setError(false);
     try { await action(); }
     catch (e) { report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
-    finally { setBusy(false); }
+    finally { setBusy(false); onBusyChange?.(false); }
   }
 
   function run(raw: string) {
@@ -183,7 +184,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false }: { c
         const name = safeName(page.snapshot.title, "text.txt");
         await ensureTab(page.tabId);
         download(source, name, "text/plain;charset=utf-8");
-        const detail = `${source.length} characters${source.length >= 5999 ? " (bounded source; more may exist)" : ""}. Check browser Downloads.`;
+        const detail = `${Array.from(source).length} characters${Array.from(source).length >= 5999 ? " (bounded source; more may exist)" : ""}. Check browser Downloads.`;
         setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`); return;
       }
       if ((plan.mode === "summary" || plan.mode === "explain") && !source.trim()) throw new Error("No visible page text to use.");
@@ -214,7 +215,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false }: { c
       await ensureTab(page.tabId);
       const name = safeName(page.snapshot.title, request.mode + ".txt");
       download(result.text, name, "text/plain;charset=utf-8");
-      const detail = `${result.text.length} characters prepared ${locationLabel}${result.method === "extractive_fallback" ? " (source extract; model draft not grounded)" : ""}. Review file accuracy; check browser Downloads.`;
+      const detail = `${Array.from(result.text).length} characters prepared ${locationLabel}${result.method === "extractive_fallback" ? " (source extract; model draft not grounded)" : ""}. Review file accuracy; check browser Downloads.`;
       setLastExport({ name, detail }); report(`Download requested: ${name}. ${detail}`);
     } else {
       const prefix = result.engine.mode === "local" ? "Local" : providerLabel(result.engine.provider);
@@ -243,7 +244,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false }: { c
       <form onSubmit={submit} className="hush-task-form">
         {friendly && commandAddon?.(setCommand, busy)}
         <label htmlFor="hush-task-command">{friendly ? "Transcript / typed task" : "Task"}</label>
-        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3} maxLength={4000}
+        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={3}
           placeholder="Fill Feedback with Clear and practical examples." disabled={busy}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (command.trim()) run(command); } }} />
         {!friendly && commandAddon?.(setCommand, busy)}
@@ -324,15 +325,18 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false }: { c
   );
 }
 
-export function TaskShell({ legacy }: { legacy: ReactNode }) {
+export function TaskShell({ legacy, privacyUrl }: { legacy?: ReactNode; privacyUrl?: string }) {
   const [mode, setMode] = useState<"task" | "guide" | "chat" | "legacy">("task");
+  const undoBridge = useRef<UndoRef | null>(null);
+  const [busy, setBusy] = useState(false);
   return <div className="hush-task-shell hush-dev-shell">
+    {privacyUrl && <p style={{margin:"8px 12px 0",fontSize:12}}><a href={privacyUrl} target="_blank" rel="noopener noreferrer" style={{color:"#bde9df",textDecoration:"underline"}}>Privacy notice</a> · Local listening; review data before sharing.</p>}
     <nav aria-label="Hush mode">
-      <button aria-pressed={mode === "task"} onClick={() => setMode("task")}>Tasks</button>
-      <button aria-pressed={mode === "guide"} onClick={() => setMode("guide")}>Guide</button>
-      <button aria-pressed={mode === "chat"} onClick={() => setMode("chat")}>Silent chat</button>
-      <button aria-pressed={mode === "legacy"} onClick={() => setMode("legacy")}>Suggestions</button>
+      <button disabled={busy} aria-pressed={mode === "task"} onClick={() => setMode("task")}>Tasks</button>
+      <button disabled={busy} aria-pressed={mode === "guide"} onClick={() => setMode("guide")}>Guide</button>
+      <button disabled={busy} aria-pressed={mode === "chat"} onClick={() => setMode("chat")}>Silent chat</button>
+      {legacy != null && <button disabled={busy} aria-pressed={mode === "legacy"} onClick={() => setMode("legacy")}>Suggestions</button>}
     </nav>
-    {mode === "task" ? <TaskPanel friendly commandAddon={(setText, disabled) => <VoiceControl onTranscript={setText} disabled={disabled} />} responseAddon={(text, disabled) => <SpeakControl text={text} disabled={disabled} />} /> : mode === "guide" ? <GuidePanel /> : mode === "chat" ? <SilentChat /> : legacy}
+    {mode === "task" ? <TaskPanel friendly undoBridge={undoBridge} onBusyChange={setBusy} commandAddon={(setText, disabled) => <VoiceControl onTranscript={setText} disabled={disabled} />} responseAddon={(text, disabled) => <SpeakControl text={text} disabled={disabled} />} /> : mode === "guide" ? <GuidePanel onBusyChange={setBusy} /> : mode === "chat" ? <SilentChat onBusyChange={setBusy} /> : legacy}
   </div>;
 }

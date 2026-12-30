@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { prepareChat, sendChat, type ChatTurn } from "./chat";
 import { providerLabel, resolveProviderRoutes } from "./model";
 
-export function SilentChat() {
+export function SilentChat({onBusyChange}: {onBusyChange?: (busy:boolean)=>void} = {}) {
   const [input,setInput]=useState("");
   const [history,setHistory]=useState<{who:string;text:string}[]>([]);
   const [pending,setPending]=useState<ChatTurn|null>(null);
@@ -23,7 +23,7 @@ export function SilentChat() {
   async function submit(event:FormEvent) {
     event.preventDefault();
     if(inFlight.current || pending || !input.trim())return;
-    inFlight.current=true;setBusy(true);
+    inFlight.current=true;setBusy(true);onBusyChange?.(true);
     try {
       const turn=await prepareChat(input);
       if(!alive.current)return;
@@ -32,20 +32,20 @@ export function SilentChat() {
         setNotice("Review the exact message and approve its provider. Nothing has been sent to the provider.");
       } else await run(turn);
     } catch(e){error(e);}
-    finally{inFlight.current=false;if(alive.current)setBusy(false);}
+    finally{inFlight.current=false;if(alive.current){setBusy(false);onBusyChange?.(false);}}
   }
   async function approve() {
     if(inFlight.current || !pending || !code.trim())return;
-    const turn=pending;setPending(null);inFlight.current=true;setBusy(true);
+    const turn=pending;setPending(null);inFlight.current=true;setBusy(true);onBusyChange?.(true);
     try{await run(turn,code);}catch(e){error(e);}
-    finally{inFlight.current=false;if(alive.current)setBusy(false);}
+    finally{inFlight.current=false;if(alive.current){setBusy(false);onBusyChange?.(false);}}
   }
   return <section className="hush-task-panel" aria-label="Silent chat">
     <header><span className="hush-task-eyebrow">SILENT CHAT · TEXT ONLY</span><h1>Chat without actions</h1><p>Chat requires an available optional engine. Tasks remain free without one. This mode cannot inspect pages, edit fields, export files, or speak/listen.</p></header>
     <div aria-label="Chat history">{history.map((entry,index)=><div className="hush-task-card" key={index}><strong>{entry.who}</strong><pre className="hush-task-output">{entry.text}</pre></div>)}</div>
     <form className="hush-task-form" onSubmit={e=>void submit(e)}>
       <label htmlFor="hush-chat-message">Message</label>
-      <textarea id="hush-chat-message" rows={3} maxLength={2000} value={input} onChange={e=>setInput(e.target.value)} disabled={busy||!!pending} placeholder="Ask a question or discuss an idea."/>
+      <textarea id="hush-chat-message" rows={3}  value={input} onChange={e=>setInput(e.target.value)} disabled={busy||!!pending} placeholder="Ask a question or discuss an idea."/>
       <button type="submit" className="hush-task-primary" disabled={busy||!!pending||!input.trim()}>{busy?"Working…":"Send chat message"}</button>
     </form>
     {pending&&<div className="hush-task-card" aria-label="Chat provider approval">

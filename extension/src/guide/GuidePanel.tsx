@@ -45,7 +45,7 @@ function cancelTab(tabId?: number) {
   if (typeof tabId === "number") void api.tabs.sendMessage(tabId, {type:"HUSH_GUIDE_CANCEL"}).catch(() => {});
 }
 
-export function GuidePanel() {
+export function GuidePanel({onBusyChange}: {onBusyChange?: (busy:boolean)=>void} = {}) {
   const [text, setText] = useState("");
   const [goal,setGoal] = useState("");
   const [draft,setDraft] = useState<Draft|null>(null);
@@ -55,12 +55,13 @@ export function GuidePanel() {
   const [history, setHistory] = useState<string[]>([]);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [busy, setBusy] = useState(false);
+  const [queueBusy, setQueueBusy] = useState(false);
   const [notice, setNotice] = useState("Write your steps. You'll review each one before it happens.");
   const [error, setError] = useState(false);
   const pendingTab = useRef<number | undefined>(undefined);
   const inFlight = useRef(false);
   const stopRequested = useRef(false);
-  useEffect(() => () => cancelTab(pendingTab.current), []);
+  useEffect(() => () => { stopRequested.current = true; cancelTab(pendingTab.current); }, []);
 
   function report(message: string, failed=false) { setNotice(message); setError(failed); }
   function stop(message: string, failed=false) {
@@ -70,15 +71,16 @@ export function GuidePanel() {
   }
 
   async function perform(fn: () => Promise<void>) {
-    if (inFlight.current) return;
-    setBusy(true); inFlight.current = true; stopRequested.current = false; setError(false);
+    if (inFlight.current || queueBusy) return;
+    setBusy(true); onBusyChange?.(true); inFlight.current = true; stopRequested.current = false; setError(false);
     try { await fn(); }
     catch (err) { stop(err instanceof Error ? err.message : "Guide stopped. Inspect the page.", true); }
-    finally { inFlight.current = false; setBusy(false); }
+    finally { inFlight.current = false; setBusy(false); onBusyChange?.(false); }
   }
   async function previewNext(next: GuidePlan) {
     setNotice("Finding the next target…");
     const result = await askPreview(next);
+    if (stopRequested.current) { cancelTab(next.tabId); throw new Error("Guide stopped before review."); }
     pendingTab.current = next.tabId;
     setPlan({...next,pageKey:result.pageKey});
     setPreview(result);
@@ -192,9 +194,9 @@ export function GuidePanel() {
       <summary>Ask Hush to draft steps</summary>
       <div className="hush-task-form">
         <label htmlFor="hush-guide-goal">Describe your task</label>
-        <textarea id="hush-guide-goal" value={goal} onChange={e=>setGoal(e.target.value)} rows={3} disabled={busy||!!draft} placeholder="Open Inventory and fill Feedback with Great work"/>
-        <VoiceControl onTranscript={setGoal} disabled={busy||!!draft} reviewLabel="Draft steps"/>
-        <button disabled={busy||!!draft||!goal.trim()} onClick={()=>void perform(draftSteps)}>Draft steps</button>
+        <textarea id="hush-guide-goal" value={goal} onChange={e=>setGoal(e.target.value)} rows={3} disabled={busy||queueBusy||!!draft} placeholder="Open Inventory and fill Feedback with Great work"/>
+        <VoiceControl onTranscript={setGoal} disabled={busy||queueBusy||!!draft} reviewLabel="Draft steps"/>
+        <button disabled={busy||queueBusy||!!draft||!goal.trim()} onClick={()=>void perform(draftSteps)}>Draft steps</button>
       </div>
     </details>}
     {draft && <div className="hush-task-card" aria-label="Guide provider approval">
@@ -211,13 +213,13 @@ export function GuidePanel() {
     </div>}
     <div className="hush-task-form">
       <label htmlFor="hush-guide-steps">Your steps (one per line)</label>
-      <textarea id="hush-guide-steps" value={text} onChange={e=>setText(e.target.value)} disabled={busy||!!plan||!!draft} rows={5}
+      <textarea id="hush-guide-steps" value={text} onChange={e=>setText(e.target.value)} disabled={busy||queueBusy||!!plan||!!draft} rows={5}
         placeholder={"Point to Overview\nClick Details\nFill Feedback with Great work\nScroll down"}/>
-      <VoiceControl onTranscript={value=>setText(old=>old.trim()?old.trim()+"\n"+value:value)} disabled={busy||!!plan||!!draft} reviewLabel="Review steps" />
+      <VoiceControl onTranscript={value=>setText(old=>old.trim()?old.trim()+"\n"+value:value)} disabled={busy||queueBusy||!!plan||!!draft} reviewLabel="Review steps" />
       <div className="hush-task-chips">
-        <button disabled={busy||!!plan||!!draft} onClick={()=>setText("Point to Overview\nClick Details\nFill Feedback with Great work\nScroll down")}>Example steps</button>
+        <button disabled={busy||queueBusy||!!plan||!!draft} onClick={()=>setText("Point to Overview\nClick Details\nFill Feedback with Great work\nScroll down")}>Example steps</button>
       </div>
-      {!plan && <button className="hush-task-primary" disabled={busy||!!draft||!text.trim()} onClick={()=>void perform(start)}>Review steps</button>}
+      {!plan && <button className="hush-task-primary" disabled={busy||queueBusy||!!draft||!text.trim()} onClick={()=>void perform(start)}>Review steps</button>}
     </div>
     <p role={error?"alert":"status"} className={"hush-task-notice"+(error?" hush-task-error":"")}>{notice}</p>
     {plan && <div className="hush-task-card">
@@ -232,7 +234,7 @@ export function GuidePanel() {
     </div>}
     {history.length>0 && <div className="hush-task-card"><h2>Task summary · {history.length} verified</h2><details><summary>View each completed action</summary><ol>{history.map((r,i)=><li key={i}>{r}</li>)}</ol></details><SpeakControl text={`${history.length} verified actions. ${history.join(" ")}`} disabled={busy} />{!plan && <button disabled={busy} onClick={()=>setHistory([])}>Dismiss summary</button>}</div>}
     {undo && !plan && <button disabled={busy} onClick={()=>void perform(undoEdit)}>Undo latest text edit</button>}
-    {!plan && !draft && !busy && <details><summary>Queue answers and drafts</summary><ModelQueue/></details>}
+    {!plan && !draft && !busy && <details><summary>Queue answers and drafts</summary><ModelQueue disabled={busy} onBusyChange={active=>{setQueueBusy(active);onBusyChange?.(active);}}/></details>}
     <footer>Guide works on ordinary web pages only. It points to headings, scrolls the document, edits eligible text and clicks verified tab/disclosure controls outside forms. No account, payment, submission, arbitrary buttons, sign-in or restricted pages. A reviewed sequence can run its exact steps only and stops on the first failure. A website can still autosave or react. The cursor is on-page, not the Windows mouse.</footer>
   </section>;
 }

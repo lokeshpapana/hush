@@ -50,3 +50,6 @@ finetune/synthetic_feedback_data.json
 extension/dist-firefox/
 extension/dist-firefox-lite/
 extension/dist-edge-store-lite/
+
+# Generated 1.1 Edge Add-ons candidate
+extension/dist-edge-store-next/

@@ -3,7 +3,7 @@ import { inspectEngine, generateText, type EngineDescriptor } from "./model";
 export type ChatTurn = { text: string; engine: EngineDescriptor };
 export async function prepareChat(text: string, inspect=inspectEngine): Promise<ChatTurn> {
   const message=text.trim();
-  if (!message || message.length>2000) throw new Error("Enter 1–2,000 characters of chat text.");
+  if (!message || Array.from(message).length>2000) throw new Error("Enter 1–2,000 characters of chat text.");
   return { text: message, engine: await inspect() };
 }
 export async function sendChat(turn: ChatTurn, pairingCode?: string, generate=generateText) {

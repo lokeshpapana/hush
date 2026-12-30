@@ -65,7 +65,11 @@ const instructionBoundary="a".repeat(1999)+"😀";
 assert.equal((await generateText(offline,"draft_reply",instructionBoundary,"")).text,"a".repeat(1999)+"😀");
 assert.equal(payloads.at(-1).instruction,instructionBoundary);
 await assert.rejects(()=>generateText(offline,"draft_reply",instructionBoundary+"b",""),/reviewed text limits/);
-console.log("Unicode request limit regression passed.");
+const contextBoundary="a".repeat(5999)+"😀";
+await generateText(offline,"draft_reply","Task",contextBoundary);
+assert.equal(payloads.at(-1).context,contextBoundary);
+await assert.rejects(()=>generateText(offline,"draft_reply","Task",contextBoundary+"b"),/reviewed text limits/);
+console.log("Unicode request and source-context limit regressions passed.");
 
 const nvidia = {provider:"nvidia",model:"nvidia/nemotron-3.5-super-vl-120b-a12b"};
 const groq = {provider:"groq",model:"openai/gpt-oss-20b"};

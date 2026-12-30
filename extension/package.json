@@ -9,7 +9,8 @@
     "test:build": "node scripts/check-build.mjs",
     "test:tasks": "node scripts/test-task-planner.mjs && node scripts/test-task-model.mjs && node scripts/test-task-dom.mjs && node scripts/test-task-accuracy.mjs && node scripts/test-voice.mjs && node scripts/test-silent-chat.mjs && node scripts/test-speech.mjs && node scripts/test-guide.mjs && node scripts/test-guide-queue.mjs && node scripts/test-model-queue.mjs && node scripts/test-legacy-guard.mjs",
     "build:firefox": "npm run build:lite && npm run build && node scripts/package-firefox.mjs",
-    "build:edge-store-lite": "tsc && vite build --config vite.config.store.ts"
+    "build:edge-store-lite": "tsc && vite build --config vite.config.store.ts",
+    "build:edge-store-next": "tsc && vite build --config vite.config.store-next.ts"
   },
   "dependencies": {
     "react": "^18.3.1",
