@@ -42,6 +42,25 @@ class Suite(unittest.TestCase):
   self.assertEqual(len(results),2);self.assertEqual(len(self.calls),2)
   self.assertEqual(self.req('/stt/abort',b'',{'X-Hush-Session':sid})[0],200)
   self.assertEqual(self.req('/stt/chunk',bytes(PACKET_MAX),{'X-Hush-Session':sid,'X-Hush-Sequence':str(seq),'Content-Type':'application/octet-stream'})[0],409)
+ def test_decoder_recovery(self):
+  attempts=[]
+  def transcribe(pcm,cancelled):
+   attempts.append(1)
+   if len(attempts)==1:raise RuntimeError("decoder failure")
+   return "Hush, fill Feedback with test"
+  self.engine.transcribe=transcribe
+  sid=self.req("/stt/start",b"")[1]["session"];seq=0;results=[];warnings=[]
+  def chunk(p):
+   nonlocal seq
+   code,d,_=self.req("/stt/chunk",p,{"X-Hush-Session":sid,"X-Hush-Sequence":str(seq),"Content-Type":"application/octet-stream"});seq+=1
+   self.assertEqual(code,200,d)
+   if d.get("warning"):warnings.append(d["warning"])
+   if d.get("final"):results.append(d["text"])
+  voiced=struct.pack("<h",1400)*(PACKET_MAX//2)
+  for _ in range(2):
+   for i in range(3):chunk(voiced)
+   for i in range(5):chunk(bytes(PACKET_MAX));time.sleep(.02)
+  self.assertEqual(len(warnings),1);self.assertEqual(len(results),1);self.assertTrue(self.engine.active)
  def test_wrong_session(self):
   sid=self.req('/stt/start',b'')[1]['session']
   self.assertEqual(self.req('/stt/abort',b'',{'X-Hush-Session':'wrong'})[0],200)

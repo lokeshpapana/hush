@@ -18,7 +18,7 @@ class Engine:
     def reset(self):
         self.sid="";self.seq=0;self.last=self.now();self.voiced=False;self.quiet=0
         self.noise=140.;self.buf=bytearray();self.pre=collections.deque(maxlen=2)
-        self.waiting=collections.deque();self.error=None
+        self.waiting=collections.deque();self.error=None;self.failures=0;self.warning="";self.voiced_blocks=0
     def stop(self):
         self.active=False;self.epoch+=1
         if self.pending:self.pending.cancel()
@@ -28,7 +28,7 @@ class Engine:
     def check(self,sid):
         return self.active and self.now()-self.last<20 and hmac.compare_digest(sid,self.sid)
     def queue(self):
-        if len(self.buf)<RATE*.5:return
+        if self.voiced_blocks<2 or len(self.buf)<RATE:return
         if len(self.waiting)>=MAX_WAITING:raise SpeechError("Speech queue full. Stop and try again.")
         self.waiting.append((self.epoch,bytes(self.buf)))
     def pump(self):
@@ -36,8 +36,12 @@ class Engine:
         if self.pending and self.pending.done():
             f,epoch=self.pending,self.pending_epoch;self.pending=None
             if self.active and epoch==self.epoch:
-                try:text=f.result()
-                except Exception:raise SpeechError("Local transcription failed. No fallback.") from None
+                try:
+                    text=f.result();self.failures=0
+                except Exception:
+                    self.failures+=1
+                    if self.failures>=3:raise SpeechError("Three local decoder errors; restart listening.") from None
+                    self.warning="Speech could not be decoded. Still listening; repeat your command."
         if self.pending is None and self.waiting:
             epoch,pcm=self.waiting.popleft();self.pending_epoch=epoch
             self.pending=self.pool.submit(self.transcribe,pcm,lambda:epoch!=self.epoch)
@@ -49,15 +53,18 @@ class Engine:
         samples=array.array("h",pcm)
         rms=math.sqrt(sum(v*v for v in samples)/len(samples))
         threshold=max(230,min(1250,self.noise*2.2));speech=rms>=threshold
+        if speech:self.voiced_blocks+=1
         if not self.voiced:
             if speech:self.voiced=True;self.buf.extend(b"".join(self.pre));self.pre.clear();self.buf.extend(pcm);self.quiet=0
             else:self.noise=.94*self.noise+.06*rms;self.pre.append(pcm)
         else:
             self.buf.extend(pcm);self.quiet=0 if speech else self.quiet+1
             if self.quiet>=2 or len(self.buf)>=MAX_PCM:
-                self.queue();self.buf.clear();self.voiced=False;self.quiet=0
+                self.queue();self.buf.clear();self.voiced=False;self.quiet=0;self.voiced_blocks=0
         final=self.pump()
-        return {"final":bool(final),"text":final,"seq":seq,"transcribing":bool(self.pending or self.waiting),"speech":self.voiced}
+        result={"final":bool(final),"text":final,"seq":seq,"transcribing":bool(self.pending or self.waiting),"speech":self.voiced}
+        if self.warning:result["warning"]=self.warning;self.warning=""
+        return result
 
 def free_mib():
     import psutil
