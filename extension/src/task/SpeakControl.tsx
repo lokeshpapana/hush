@@ -1,13 +1,21 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { SpeechOutput, type SpeechState } from "./speech";
+import { SpeechOutput, PlaybackWindow, type SpeechState } from "./speech";
 
 export const ReplyVoiceContext=createContext({voiceURI:"",autoReply:false});
+// Multiple controls share a playback queue and one microphone suspension window.
+const activeReaders = new PlaybackWindow(() => window.dispatchEvent(new Event("hush-read-aloud-start")), () => window.dispatchEvent(new Event("hush-read-aloud-end")));
 export function SpeakControl({ text, disabled = false, autoEligible=false }: { text: string; disabled?: boolean; autoEligible?: boolean }) {
   const preferences=useContext(ReplyVoiceContext);
   const lastAuto=useRef<string|null>(null);
-  const readInProgress=useRef(false);
-  const finishRead=()=>{if(readInProgress.current){readInProgress.current=false;window.dispatchEvent(new Event("hush-read-aloud-end"));}};
-  const speak=()=>{readInProgress.current=true;window.dispatchEvent(new Event("hush-read-aloud-start"));output.current?.read(text,navigator.language||"en-US",preferences.voiceURI||undefined);};
+  const reader=useRef(Symbol("reader"));
+  const finishRead=()=>{
+    activeReaders.end(reader.current);
+  };
+  const speak=()=>{
+    if(!output.current)return;
+    activeReaders.begin(reader.current);
+    output.current.read(text,navigator.language||"en-US",preferences.voiceURI||undefined);
+  };
   const [state, setState] = useState<SpeechState>("idle");
   const [notice, setNotice] = useState("Read aloud only on request, using a local browser voice.");
   const output = useRef<SpeechOutput | null>(null);

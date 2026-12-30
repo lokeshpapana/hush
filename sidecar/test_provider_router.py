@@ -32,6 +32,17 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         for env in ({**ENV,"HUSH_FREE_NVIDIA_MODEL":""}, {**ENV,"NVIDIA_MODEL":"bad"}):
             with self.assertRaises(SharedProviderError): build_routes(CONFIG,ORDER,env)
 
+    def test_unicode_route_parity(self):
+        from pathlib import Path
+        cases = json.loads((Path(__file__).resolve().parents[1] / "test-fixtures" / "provider-route-unicode.json").read_text(encoding="utf-8"))
+        router = Router(self.routes)
+        for case in cases:
+            with self.subTest(instruction=case["instruction"]):
+                instruction = case["instruction"]
+                routes = resolve_routes(router.route_list(), instruction)
+                self.assertEqual(routes[0]["provider"], case["first"])
+                router.check_scope({"consent":{"routes":routes,"freeOnly":True,"instruction":instruction,"context":""}}, instruction, "")
+
     def test_scope(self):
         router=Router(self.routes)
         consent = {"routes":resolve_routes(router.route_list(),"Explain"),"freeOnly":True,"instruction":"Explain","context":"Synthetic source"}

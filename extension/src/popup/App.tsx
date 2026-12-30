@@ -1,3 +1,4 @@
+import { legacyAutofillFailure } from "../lib/legacyAutofill";
 import "../task/dev-shell.css";
 import { TaskShell } from "../task/TaskPanel";
 import { useState, useEffect, useCallback } from "react";
@@ -80,7 +81,11 @@ function LegacyApp() {
   const handleAutoFill = useCallback(() => {
     chrome.runtime.sendMessage({ type: "HUSH_AUTOFILL", suggestions: suggestions.filter(s => s.fieldType !== "needs_input").map(s => ({ fieldId: s.fieldId, value: s.suggestedValue })) }, (result) => {
       if (result?.ok) { setStatus("idle"); window.close(); }
-      else setError(result?.error || "Auto-fill failed");
+      else {
+        setSuggestions([]); // Legacy review is single-use even when partially applied.
+        setError(legacyAutofillFailure(result, chrome.runtime.lastError?.message));
+        setStatus("error");
+      }
     });
   }, [suggestions]);
 

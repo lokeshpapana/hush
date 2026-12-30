@@ -25,10 +25,11 @@ function ordinaryPage(): boolean {
 }
 function label(el: HTMLElement): string {
   const by = el.getAttribute("aria-labelledby")?.split(/\s+/).map(id => document.getElementById(id)?.textContent || "").join(" ");
-  return (el.getAttribute("aria-label") || by || el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  return (el.getAttribute("aria-label") || by || el.innerText || el.textContent || "").normalize("NFC").replace(/\s+/g, " ").trim();
 }
 function genuineControl(el: HTMLElement): ClickTarget | null {
-  if (!visibleForGuide(el) || el.closest("form, [inert], [aria-disabled='true'], [contenteditable]") || BLOCKED.test(label(el))) return null;
+  const fullLabel = label(el);
+  if (!fullLabel || Array.from(fullLabel).length > 120 || !visibleForGuide(el) || el.closest("form, [inert], [aria-disabled='true'], [contenteditable]") || BLOCKED.test(fullLabel)) return null;
   if (el instanceof HTMLButtonElement && (el.disabled || el.type !== "button" || el.form || el.hasAttribute("form"))) return null;
   if (el.tagName === "SUMMARY" && el.parentElement instanceof HTMLDetailsElement
       && el.parentElement.querySelector("summary") === el) {
@@ -54,10 +55,13 @@ function exactTarget(name: string, action: "point" | "click"): HTMLElement | nul
     ? "summary, button[type='button'][role='tab'], button[type='button'][aria-expanded][aria-controls]"
     : "h1,h2,h3,h4,h5,h6,[role='heading'],summary,button[type='button'][role='tab'],button[type='button'][aria-expanded][aria-controls]";
   const nodes = [...document.querySelectorAll<HTMLElement>(selector)];
-  if (nodes.length > 300) return null;
+  if (nodes.length > 300 || Array.from(normalizedLabel(name)).length > 120) return null;
   // Count ambiguity before filtering for permitted state; never choose one
   // of two identically named controls even if only one is eligible.
-  const matches = nodes.filter(el => visibleForGuide(el) && normalizedLabel(label(el)) === normalizedLabel(name));
+  const matches = nodes.filter(el => {
+    const complete = label(el);
+    return !!complete && Array.from(complete).length <= 120 && visibleForGuide(el) && normalizedLabel(complete) === normalizedLabel(name);
+  });
   if (matches.length !== 1 || BLOCKED.test(label(matches[0]))) return null;
   return action === "point" || genuineControl(matches[0]) ? matches[0] : null;
 }

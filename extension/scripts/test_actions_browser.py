@@ -173,7 +173,7 @@ def test_edition(pw, base_url, edition, with_model, channel, root, browser_execu
                 }
                 get processLocally() { return this.local; }
                 set processLocally(value) { this.local = value; }
-                start() { if (!this.local) throw new Error('Not local'); }
+                start() { if (!this.local) throw new Error('Not local'); this.onaudiostart?.(); }
                 stop() { this.onresult?.({resultIndex: 0, results: [{isFinal: true, 0: {transcript: 'Fill Feedback with Voice fixture'}}]}); this.onend?.(); }
                 abort() {}
               }
@@ -353,6 +353,7 @@ def test_edition(pw, base_url, edition, with_model, channel, root, browser_execu
             popup.get_by_role("button", name="Tasks", exact=True).click()
             expect(popup.get_by_role("heading", name="What should Hush do?" if edition == "store" else "Let’s get things done.")).to_be_visible()
         if edition != "store":
+            web.goto(base_url + "/form"); popup.bring_to_front()
             # Browser-local voice is explicitly mocked, no real microphone or network speech.
             popup.evaluate("""() => {
               class FakeSpeech {
@@ -362,7 +363,7 @@ def test_edition(pw, base_url, edition, with_model, channel, root, browser_execu
                 }
                 get processLocally() { return this.local; }
                 set processLocally(value) { this.local = value; }
-                start() { if (!this.local) throw new Error('Not local'); }
+                start() { if (!this.local) throw new Error('Not local'); this.onaudiostart?.(); }
                 stop() { this.onresult?.({resultIndex: 0, results: [{isFinal: true, 0: {transcript: 'Fill Feedback with Voice fixture'}}]}); this.onend?.(); }
                 abort() {}
               }

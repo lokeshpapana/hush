@@ -7,12 +7,36 @@ export function localSpeech(scope = globalThis as typeof globalThis): { api: Api
   if (!scope.speechSynthesis || typeof scope.SpeechSynthesisUtterance !== "function") return;
   return { api: scope.speechSynthesis as unknown as Api, create: text => new scope.SpeechSynthesisUtterance(text) };
 }
+/** One suspension window across several read-aloud controls, without resuming between owners. */
+export class PlaybackWindow {
+  private readers = new Set<symbol>();
+  constructor(private readonly started: () => void, private readonly ended: () => void) {}
+  begin(reader: symbol) {
+    const first = this.readers.size === 0;
+    this.readers.add(reader);
+    if (first) this.started();
+  }
+  end(reader: symbol) {
+    if (this.readers.delete(reader) && this.readers.size === 0) this.ended();
+  }
+}
+let playbackOwner: SpeechOutput | undefined;
 export class SpeechOutput {
   private active?: { api: Api; utterance: Utterance };
   private timer?: ReturnType<typeof setTimeout>;
   constructor(private readonly update: (state: SpeechState, notice: string) => void, private readonly detect = localSpeech) {}
-  stop(notice = "Reading stopped.") { clearTimeout(this.timer); const old = this.active; this.active = undefined; if (old) { old.utterance.onend = null; old.utterance.onerror = null; try { old.api.cancel(); } catch { /* already stopped */ } } this.update("idle", notice); }
-  dispose() { clearTimeout(this.timer); const old = this.active; this.active = undefined; if (old) { old.utterance.onend = null; old.utterance.onerror = null; try { old.api.cancel(); } catch { /* already stopped */ } } }
+  private release(cancelPlayback: boolean) {
+    clearTimeout(this.timer);
+    const old = this.active; this.active = undefined;
+    if (old) { old.utterance.onend = null; old.utterance.onerror = null; }
+    if (playbackOwner === this) {
+      playbackOwner = undefined;
+      if (old && cancelPlayback) { try { old.api.cancel(); } catch { /* already stopped */ } }
+    }
+  }
+  stop(notice = "Reading stopped.") { this.release(true); this.update("idle", notice); }
+  dispose() { this.release(true); }
+  private complete(notice: string) { this.release(false); this.update("idle", notice); }
   read(text: string, language: string, preferredVoice?: string) {
     if (this.active) return;
     if (!text.trim() || Array.from(text).length > 2000) return this.update("idle", "Choose a response of 2,000 characters or less to read aloud.");
@@ -26,9 +50,12 @@ export class SpeechOutput {
       utterance.voice = voice as SpeechSynthesisVoice;
       utterance.lang = voice.lang;
       if (utterance.voice?.localService !== true) return this.update("idle", "Could not assign an on-device voice.");
+      // A browser has one shared synthesis queue. Stop the previous Hush owner before claiming it.
+      playbackOwner?.stop("Reading stopped for a new response.");
+      playbackOwner = this;
       this.active = { api: speech.api, utterance };
-      utterance.onend = () => { if (this.active?.utterance === utterance) this.stop("Reading finished."); };
-      utterance.onerror = () => { if (this.active?.utterance === utterance) this.stop("Local read-aloud was interrupted."); };
+      utterance.onend = () => { if (this.active?.utterance === utterance) this.complete("Reading finished."); };
+      utterance.onerror = () => { if (this.active?.utterance === utterance) this.complete("Local read-aloud was interrupted."); };
       this.update("speaking", "Reading this response aloud with a browser-reported local voice.");
       this.timer = setTimeout(() => this.stop("Read-aloud time limit reached."), 120_000);
       speech.api.speak(utterance);

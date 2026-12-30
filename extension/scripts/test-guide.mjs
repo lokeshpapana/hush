@@ -67,3 +67,17 @@ cover=true;assert.equal((await g.previewStep({kind:"point",label:"Overview"},key
 location.href="https://fixture.invalid/new";assert.equal((await g.previewStep({kind:"click",label:"Details"},key)).ok,false);
 location.hostname="microsoftedge.microsoft.com";assert.equal((await g.previewStep({kind:"scroll",direction:"down"})).ok,false);
 console.log("PASS deterministic guide parser, 5 reviewed actions, one-use token, 7 forbidden target/credential guards, stale field/control, covered target, navigation and store restriction (synthetic DOM).");
+
+// Full label screening: a stale suffix must not be hidden by a truncated prefix.
+location.hostname="fixture.invalid";location.href="https://fixture.invalid/guide";
+const bounded=new Details("a".repeat(120));controls=[bounded.summary];points=[bounded.summary];
+p=await g.previewStep({kind:"click",label:"a".repeat(120)});assert(p.ok);
+bounded.summary.innerText=bounded.summary.textContent="a".repeat(120)+" Delete account";
+assert.equal((await g.executeStep(p.token)).ok,false);assert.equal(bounded.summary.clicks,0);
+assert.equal((await g.previewStep({kind:"click",label:"a".repeat(120)})).ok,false);
+assert.equal(JSON.parse(g.discoverGuideTargets().labels).controls.length,0);
+const unicodeLabel="a".repeat(119)+"😀";
+bounded.summary.innerText=bounded.summary.textContent=unicodeLabel;
+p=await g.previewStep({kind:"click",label:unicodeLabel});assert(p.ok);
+assert((await g.executeStep(p.token)).ok);assert.equal(bounded.summary.clicks,1);
+console.log("PASS guide full normalized labels: stale blocked suffix and over-limit rejected, complete 120-code-point Unicode label accepted.");

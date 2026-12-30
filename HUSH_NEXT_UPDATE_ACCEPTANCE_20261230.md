@@ -29,8 +29,9 @@ Review exact steps. Run one reviewed step, or explicitly approve the full
 shown sequence. Each step freshly resolves its target and checks the same
 document, unique exact label, visible unobstructed position and one-use
 review token; the next only begins after a verified result. Stop immediately
-or after any in-flight operation. A verified text edit can be undone if it
-was not changed since. Clicks restricted to tabs and local disclosure
+or after any in-flight operation. Only the latest eligible verified text edit
+can be undone if its values have not changed since; a newer verified edit
+replaces the previous undo receipt. Clicks restricted to tabs and local disclosure
 controls outside forms, with expected state verification. Hush refuses
 password/verification, payment, restricted browser pages, arbitrary buttons,
 submissions and sensitive fields; page scripts may still react to safe

@@ -42,3 +42,12 @@ extractPageContext();safe.value="user change";assert.equal(autoFillForm([{fieldI
 extractPageContext();location.href="https://fixture.invalid/other";assert.equal(autoFillForm([{fieldId:"feedback",value:"wrong page"}]).filled,0);
 assert.equal(handlers[0]({type:"HUSH_EXTRACT"},{id:"other"},()=>assert.fail("untrusted message")),false);
 console.log("PASS legacy credential screen, sensitive/readonly field omission, exact reviewed field, single-use, stale field/navigation, external sender (synthetic DOM).");
+const {outputFiles:ui}=await build({entryPoints:["src/lib/legacyAutofill.ts"],bundle:true,write:false,platform:"node",format:"esm"});
+const {legacyAutofillFailure}=await import("data:text/javascript;base64,"+Buffer.from(ui[0].text).toString("base64"));
+const partial=legacyAutofillFailure({filled:1,error:"Value exceeds maxlength."});
+assert.match(partial,/Filled 1 field before stopping/);
+assert.match(partial,/Value exceeds maxlength/);
+assert.match(partial,/extract fresh suggestions before retrying/);
+assert.match(legacyAutofillFailure({filled:0,error:"Review consumed"}),/Review consumed/);
+assert.match(legacyAutofillFailure(undefined,"Page inaccessible"),/Page inaccessible/);
+console.log("PASS legacy partial/failed review receipts explicitly preserve fill count and require fresh extraction.");

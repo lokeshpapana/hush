@@ -100,3 +100,9 @@ const lightning={provider:"nvidia",model:"nvidia/nemotron-3.5-lightning-30b-a3b"
 assert.deepEqual(resolveProviderRoutes([lightning,groq,cf],"Simple draft"),[groq,lightning,cf]);
 assert.deepEqual(resolveProviderRoutes([lightning,groq,cf],"Investigate topic"),[groq,cf,lightning]);
 console.log("NVIDIA Lightning routine ranking and complex fallback order verified.");
+
+// Shared multilingual vectors executed by the Python sidecar suite as well.
+const {readFileSync}=await import("node:fs");
+const routeVectors=JSON.parse(readFileSync(new URL("../../test-fixtures/provider-route-unicode.json",import.meta.url),"utf8"));
+for(const {instruction,first} of routeVectors)assert.equal(resolveProviderRoutes([nvidia,groq,cf],instruction)[0].provider,first,instruction);
+console.log("PASS shared Unicode route classification vectors.");

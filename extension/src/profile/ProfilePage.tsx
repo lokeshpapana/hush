@@ -96,7 +96,7 @@ export function ProfilePage({undoBridge,onBusyChange,requestFill=false}:{undoBri
   const ref=undoBridge.current;if(!ref)throw Error("No current edit to undo.");
   if(await activeTab()!==ref.tabId)throw Error("Return to the reviewed tab first.");
   const r:Receipt=await api.tabs.sendMessage(ref.tabId,{type:"HUSH_TASK_UNDO",undoId:ref.undoId});
-  if(!r?.ok)throw Error(r?.error||"Undo could not be verified.");
+  if(!r?.ok){undoBridge.current=null;throw Error(r?.error||"Undo could not be verified.");}
   undoBridge.current=null;report("Restored "+r.applied+" verified fields.");
  }
  return <section className="hush-profile-page hush-task-panel" aria-label="My details">

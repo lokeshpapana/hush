@@ -107,7 +107,7 @@ export class ListeningSession {
   private utterance = "";
   constructor(private readonly update: Update, private readonly transcript: (text: string) => void,
     private readonly detect = localRecognizer, private readonly maxMs = 900_000, private readonly idleMs = 300_000,
-    private readonly rearmMs = 250, private readonly command?: (text:string)=>void, private readonly commandPauseMs=1000) {}
+    private readonly rearmMs = 250, private readonly command?: (text:string)=>void, private readonly commandPauseMs=350) {}
   private report(state: VoiceState, notice: string, preview = "") { this.state = state; this.update(state, notice, preview); }
   private release() {
     const r = this.recognition; this.recognition = undefined;

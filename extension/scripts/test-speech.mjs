@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 const b=await build({entryPoints:["src/task/speech.ts"],bundle:true,write:false,platform:"node",format:"esm"});
-const {SpeechOutput}=await import("data:text/javascript;base64,"+Buffer.from(b.outputFiles[0].text).toString("base64"));
+const {SpeechOutput,PlaybackWindow}=await import("data:text/javascript;base64,"+Buffer.from(b.outputFiles[0].text).toString("base64"));
 let sent=[], notices=[], cancelled=0;
 const external={localService:false,lang:"en-IN"};
 const local={localService:true,lang:"en-IN"};
@@ -34,3 +34,22 @@ assert.equal(sent.length,before+1);
 output.read("Missing voice","en-IN","missing");
 assert.equal(sent.length,before+1);
 console.log("Explicit local voice choice and no fallback for invalid selection passed.");
+
+// All output instances share one browser queue; completion/disposal must not kill a newer owner.
+voices=[local];
+let aState=[],bState=[];
+const a=new SpeechOutput((s,n)=>aState.push([s,n]),()=>({api,create}));
+const bOut=new SpeechOutput((s,n)=>bState.push([s,n]),()=>({api,create}));
+a.read("First response","en-IN");const first=sent.at(-1);const oldEnd=first.onend;const beforeSwitch=cancelled;
+bOut.read("Second response","en-IN");const second=sent.at(-1);
+assert.equal(cancelled,beforeSwitch+1);assert.equal(aState.at(-1)[0],"idle");assert.equal(bState.at(-1)[0],"speaking");
+oldEnd();a.dispose();assert.equal(cancelled,beforeSwitch+1);
+second.onend();assert.equal(bState.at(-1)[0],"idle");assert.equal(cancelled,beforeSwitch+1,"normal completion does not cancel shared queue");
+console.log("PASS speech ownership switches, stale completion and normal end do not cancel newer audio.");
+const events=[];const windowState=new PlaybackWindow(()=>events.push("pause mic"),()=>events.push("resume mic"));
+const readerA=Symbol(),readerB=Symbol();
+windowState.begin(readerA);windowState.begin(readerB);windowState.end(readerA);
+assert.deepEqual(events,["pause mic"],"new response keeps microphone paused while first playback is cancelled");
+windowState.end(readerA);windowState.end(readerB);
+assert.deepEqual(events,["pause mic","resume mic"]);
+console.log("PASS shared read-aloud suspension window stays closed until final playback owner ends.");

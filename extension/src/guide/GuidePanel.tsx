@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import type { UndoRef } from "../task/TaskPanel";
 import { describeStep, parseSteps, type GuidePreview, type GuideResult } from "./steps";
 import type { Receipt } from "../task/types";
 import {runReviewedQueue, type QueuePlan} from "./queue";
@@ -10,7 +11,6 @@ import { inspectEngine, generateText, providerLabel, resolveProviderRoutes, type
 const api = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
 type GuidePlan = QueuePlan;
 type Active = Extract<GuidePreview, {ok:true}>;
-type Undo = { tabId: number; id: string };
 type Draft = {tabId: number; engine: EngineDescriptor; instruction: string; labels: string};
 
 async function currentTab(): Promise<number> {
@@ -45,7 +45,7 @@ function cancelTab(tabId?: number) {
   if (typeof tabId === "number") void api.tabs.sendMessage(tabId, {type:"HUSH_GUIDE_CANCEL"}).catch(() => {});
 }
 
-export function GuidePanel({onBusyChange}: {onBusyChange?: (busy:boolean)=>void} = {}) {
+export function GuidePanel({onBusyChange, undoBridge}: {onBusyChange?: (busy:boolean)=>void; undoBridge?: MutableRefObject<UndoRef | null>} = {}) {
   const [text, setText] = useState("");
   const [goal,setGoal] = useState("");
   const [draft,setDraft] = useState<Draft|null>(null);
@@ -53,7 +53,8 @@ export function GuidePanel({onBusyChange}: {onBusyChange?: (busy:boolean)=>void}
   const [plan, setPlan] = useState<GuidePlan | null>(null);
   const [preview, setPreview] = useState<Active | null>(null);
   const [history, setHistory] = useState<string[]>([]);
-  const [undo, setUndo] = useState<Undo | null>(null);
+  const [undo, setUndoState] = useState<UndoRef | null>(() => undoBridge?.current ?? null);
+  function setUndo(value: UndoRef | null) { if (undoBridge) undoBridge.current = value; setUndoState(value); }
   const [busy, setBusy] = useState(false);
   const [queueBusy, setQueueBusy] = useState(false);
   const [notice, setNotice] = useState("Write your steps. You'll review each one before it happens.");
@@ -138,7 +139,7 @@ export function GuidePanel({onBusyChange}: {onBusyChange?: (busy:boolean)=>void}
     const result: GuideResult = await api.tabs.sendMessage(current.tabId, {type:"HUSH_GUIDE_EXECUTE",token:reviewed.token});
     setPreview(null);
     if (!result || !result.ok) throw new Error(result?.error || "Step not verified.");
-    if (result.undoId) setUndo({tabId:current.tabId,id:result.undoId});
+    if (result.undoId) setUndo({tabId:current.tabId,undoId:result.undoId});
     setHistory(old => [...old,result.description]);
     await assertTab(current.tabId);
   }
@@ -183,8 +184,8 @@ export function GuidePanel({onBusyChange}: {onBusyChange?: (busy:boolean)=>void}
   async function undoEdit() {
     if (!undo) throw new Error("No current edit to undo.");
     await assertTab(undo.tabId);
-    const result: Receipt = await api.tabs.sendMessage(undo.tabId, {type:"HUSH_TASK_UNDO",undoId:undo.id});
-    if (!result?.ok) throw new Error(result?.error || "Undo could not be verified.");
+    const result: Receipt = await api.tabs.sendMessage(undo.tabId, {type:"HUSH_TASK_UNDO",undoId:undo.undoId});
+    if (!result?.ok) { setUndo(null); throw new Error(result?.error || "Undo could not be verified."); }
     setUndo(null); report("Previous text restored and verified.");
   }
 

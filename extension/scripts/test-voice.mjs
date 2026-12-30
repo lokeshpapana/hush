@@ -88,3 +88,16 @@ assert.equal(handsfree.suspendForSpeech(),true);assert(firstMic.aborted);assert.
 handsfree.resumeAfterSpeech();await new Promise(r=>setTimeout(r,15));const secondMic=sessionInstances.at(-1);assert.notEqual(secondMic,firstMic);assert.equal(handsfreeStatus.at(-1).state,"listening");
 secondMic.say("Hush never dispatch after stop");handsfree.stop();await new Promise(r=>setTimeout(r,25));assert.equal(handsfreeCommands.length,2);assert.equal(handsfreeStatus.at(-1).state,"idle");assert.equal(secondMic.aborted,true);
 console.log("Hands-free: explicit wake phrase, final-only debounce, continuous multiple dispatches, no idle limit, pause/resume for playback and stop fences passed.");
+
+// Production debounce default: keep final-only wake guard, but no unnecessary one-second wait.
+let rapidCommands=[];
+const rapid=new ListeningSession(()=>{},()=>{},()=>FakeSession,5000,5000,5,t=>rapidCommands.push(t));
+await rapid.start("en-IN",true);
+const rapidMic=sessionInstances.at(-1);
+rapidMic.say("Hush fill Feedback with prompt");
+await new Promise(r=>setTimeout(r,100));
+assert.deepEqual(rapidCommands,[]);
+await new Promise(r=>setTimeout(r,330));
+assert.deepEqual(rapidCommands,["fill Feedback with prompt"]);
+rapid.stop();
+console.log("PASS production command debounce: final-only wake-prefixed dispatch by ~430 ms.");

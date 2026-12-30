@@ -46,7 +46,7 @@ def build_routes(config, order, env=None):
         routes.append(replace(spec, timeout=min(spec.timeout, 15), max_tokens=min(spec.max_tokens,384)))
     return routes
 
-COMPLEX_TASK = re.compile(r"\b(?:research|reasoning|analy[sz]e|analysis|plan(?:ning)?|compare|evaluate|investigate|prove|proof|debug|strategy)\b", re.IGNORECASE)
+COMPLEX_TASK = re.compile(r"\b(?:research|reasoning|analy[sz]e|analysis|plan(?:ning)?|compare|evaluate|investigate|prove|proof|debug|strategy)\b", re.IGNORECASE | re.ASCII)
 def resolve_routes(routes, instruction):
     """Deterministic stable priority; unapproved providers/models are never introduced."""
     complex_task = bool(COMPLEX_TASK.search(instruction))

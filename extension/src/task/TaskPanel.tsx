@@ -173,7 +173,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     if (!lastUndo) throw new Error("No current edit to undo.");
     await ensureTab(lastUndo.tabId);
     const result: Receipt = await actionsApi.tabs.sendMessage(lastUndo.tabId, { type: "HUSH_TASK_UNDO", undoId: lastUndo.undoId });
-    if (!result?.ok) throw new Error(result?.error || "Undo failed; inspect the page.");
+    if (!result?.ok) { setLastUndo(null); throw new Error(result?.error || "Undo failed; inspect the page."); }
     setLastUndo(null); resetTask(); report(`Restored and verified ${result.applied} field${result.applied === 1 ? "" : "s"}.`);
   }
 
@@ -399,6 +399,6 @@ export function TaskShell({ legacy, privacyUrl }: { legacy?: ReactNode; privacyU
       <button disabled={busy} aria-pressed={mode === "chat"} onClick={() => setMode("chat")}>Silent chat</button>
       {legacy != null && <button disabled={busy} aria-pressed={mode === "legacy"} onClick={() => setMode("legacy")}>Suggestions</button>}
     </nav>
-    {mode === "task" ? <TaskPanel friendly undoBridge={undoBridge} onBusyChange={setBusy} commandAddon={(setText, disabled) => <VoiceControl onTranscript={setText} disabled={disabled} />} responseAddon={(text, disabled) => <SpeakControl text={text} disabled={disabled} />} /> : mode === "guide" ? <GuidePanel onBusyChange={setBusy} /> : mode === "chat" ? <SilentChat onBusyChange={setBusy} /> : legacy}
+    {mode === "task" ? <TaskPanel friendly undoBridge={undoBridge} onBusyChange={setBusy} commandAddon={(setText, disabled) => <VoiceControl onTranscript={setText} disabled={disabled} />} responseAddon={(text, disabled) => <SpeakControl text={text} disabled={disabled} />} /> : mode === "guide" ? <GuidePanel onBusyChange={setBusy} undoBridge={undoBridge} /> : mode === "chat" ? <SilentChat onBusyChange={setBusy} /> : legacy}
   </div>;
 }

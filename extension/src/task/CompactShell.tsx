@@ -104,7 +104,7 @@ export function CompactShell({privacyUrl}: {privacyUrl:string}) {
           <button className="hush-mini-icon" aria-expanded={expanded} aria-label={expanded?"Hide task input":"Type a task"} title={expanded?"Hide task input":"Type a task"} disabled={disabled} onClick={toggle}><Icon name="keyboard"/></button>
         )}
         responseAddon={(text,disabled)=><SpeakControl text={text} disabled={disabled} autoEligible/>}
-      />:<>{bar()}{mode==="silent"?<SilentChat compact onBusyChange={setBusy}/>:mode==="profile"?<ProfilePage undoBridge={undoBridge} onBusyChange={setBusy} requestFill={requestedFill}/>:<GuidePanel onBusyChange={setBusy}/>}</>}
+      />:<>{bar()}{mode==="silent"?<SilentChat compact onBusyChange={setBusy}/>:mode==="profile"?<ProfilePage undoBridge={undoBridge} onBusyChange={setBusy} requestFill={requestedFill}/>:<GuidePanel onBusyChange={setBusy} undoBridge={undoBridge}/>}</>}
     </div>
   </ReplyVoiceContext.Provider>;
 }
