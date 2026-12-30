@@ -56,7 +56,7 @@ function download(text: string, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange, compactBar }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void; compactBar?: (setText: (text:string)=>void, disabled:boolean, expanded:boolean, toggle:()=>void)=>ReactNode } = {}) {
+export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange, compactBar, onProfileFill }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void; compactBar?: (setText: (text:string)=>void, disabled:boolean, expanded:boolean, toggle:()=>void)=>ReactNode; onProfileFill?:()=>void } = {}) {
   const [command, setCommand] = useState("");
   const [expanded,setExpanded]=useState(false);
   const compact=!!compactBar;
@@ -147,6 +147,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   function run(raw: string) {
     if (busy) return;
     const request = raw.trim();
+    if(onProfileFill&&/^(?:fill my (?:profile|details)|fill (?:saved )?details|use my (?:profile|details)|autofill (?:this|the) form|fill(?: (?:this|the))?(?: (?:form|page))? (?:from|with)(?: my)? (?:saved )?(?:profile|details))$/i.test(request)){onProfileFill();return;}
     log("You", request); setCommand(""); if(compact)setExpanded(false);
     void perform(async () => {
       const plan = planTask(request);

@@ -21,7 +21,7 @@ Voice requires browser support, an installed local language pack and
 microphone permission. Hush does not capture audio in the background and
 does not fall back to cloud speech.
 
-Hush does not automate password or verification entry, payments, arbitrary
+My details in Settings is an optional encrypted local profile. Enter and edit ordinary contact values, review the exact form destination and proposed values, and answer or skip unfamiliar fields. Choose whether a new answer is added to your profile. Its values are never automatically sent to model providers. Hush does not automate password or verification entry, payments, arbitrary
 buttons or Send/Submit. Websites may independently react to reviewed edits.
 
 ## Permissions and privacy disclosures

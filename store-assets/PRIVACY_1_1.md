@@ -10,7 +10,7 @@ guided page steps, and text/CSV downloads run in your browser without an
 account, paid plan, API key or mandatory model installation. Chat and
 model-generated drafts require a separately configured compatible local
 companion. The extension does not use an analytics SDK, remote scripts,
-persistent extension storage or a developer-operated data collection endpoint.
+persistent task history or a developer-operated data collection endpoint. The optional profile stores only encrypted user-entered details on your device.
 
 ## Voice and Silent Mode
 
@@ -37,6 +37,29 @@ mutually exclusive. **Silent Chat is text-only**: it cannot access the
 microphone, play speech, inspect pages or execute browser actions. Like all
 model text, a chat message can be sent to a user-configured provider only
 after the disclosed approval.
+
+## Private profile and form fills
+
+My details is optional. You enter, edit, and remove ordinary contact and
+personal form details yourself, using a private passphrase. Hush stores
+only the encrypted profile in local extension storage using a fresh AES-GCM
+nonce and a key derived from your passphrase. The passphrase and unlocked
+profile are not saved in plaintext or sent to the companion engine, developer
+or AI providers. Locking or leaving the profile view discards the unlocked
+session. If your passphrase is lost, no recovery is provided; you can
+explicitly delete/reset the encrypted profile and create a new one.
+
+Only an explicit profile-fill request reads ordinary visible eligible text
+fields on the active page. Hush shows the exact destination and each
+proposed value; unknown and ambiguous fields require your input or explicit
+Skip. A new answer is saved only if you choose to save it. The reviewed
+profile data is then inserted into the selected website fields at your
+direction; the website may independently autosave or react to the edit.
+No automatic submit, password, verification, payment, financial or
+highly sensitive identity/medical data entry. The encrypted profile is
+separate from model prompts and never transmitted to an AI provider.
+Deleting the local profile does not delete website data already submitted
+or saved by that website.
 
 ## Browser data and actions
 
@@ -90,7 +113,7 @@ No promise of universal redaction is made.
 ## Data retention and controls
 
 The extension does not transmit task data to the developer, collect
-persistent analytics, or retain an extension history across popup close.
+persistent analytics, or retain an extension history across popup close. The optional encrypted profile persists locally until you edit or delete it, and can be locked at any time.
 In-memory review/undo state remains in the active document until replaced or
 navigation/reload. Downloads, clipboard copies, browser settings, local
 model caches and your optional provider setup remain subject to your own

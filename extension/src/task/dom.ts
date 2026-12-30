@@ -1,9 +1,10 @@
 import type { Field, Mutation, Receipt, Snapshot, Table, ExportReceipt } from "./types";
+import {allowedProfileLabel,allowedProfileValue,forbiddenProfileLabel} from "../profile/policy";
 
 type Editable = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
-type Target = { element: Editable; field: Field; original: string };
+type Target = { element: Editable; field: Field; original: string; profile?:boolean; profileType?:string };
 type TableData = { table: Table; cells: string[][]; element: HTMLTableElement; index: number };
-type Session = { snapshot: Snapshot; href: string; targets: Map<string, Target>; tables: Map<string, TableData> };
+type Session = { snapshot: Snapshot; href: string; targets: Map<string, Target>; tables: Map<string, TableData>; profile?:boolean };
 type Undo = { id: string; href: string; changes: { target: Target; before: string; after: string }[] };
 let session: Session | null = null;
 let undo: Undo | null = null;
@@ -53,6 +54,25 @@ function eligible(el: Editable): boolean {
     && !SENSITIVE_AUTOCOMPLETE.test(el.getAttribute("autocomplete") || "");
 }
 
+function protectedProfilePage():boolean {
+  const href=location.href;
+  if(!/^https?:\/\//i.test(href)||/(?:\/(?:login|signin|sign-in|checkout|payment|verify|oauth|auth)(?:[/?#]|$))/i.test(href))return true;
+  return Array.from(document.querySelectorAll<Editable>("input,textarea")).some(el=>{
+    if(!visible(el))return false;
+    const autocomplete=el.getAttribute("autocomplete")||"";
+    if(el instanceof HTMLInputElement && el.type==="password")return true;
+    const l=[labelOf(el),el.id,el.getAttribute("name"),el.getAttribute("placeholder")].join(" ");
+    return /(?:cc-|one-time-code|current-password|new-password)/i.test(autocomplete)|| /(?:\botp\b|verification.?code|card.?number|\bcvv\b|\bcvc\b|password)/i.test(l);
+  });
+}
+function profileEligible(el:Editable):boolean {
+  if(!visible(el)||el.closest("[aria-disabled='true'], [aria-readonly='true']"))return false;
+  if(el instanceof HTMLInputElement){if(!["text","email","tel"].includes(el.type)||el.disabled||el.readOnly)return false;}
+  else if(el instanceof HTMLTextAreaElement){if(el.disabled||el.readOnly)return false;}
+  else return false;
+  const label=labelOf(el), all=[label,el.id,el.getAttribute("name"),el.getAttribute("placeholder")].join(" ");
+  return allowedProfileLabel(label)&&!forbiddenProfileLabel.test(all)&&!/(?:cc-|username|password|one-time-code|bday|sex|transaction)/i.test(el.getAttribute("autocomplete")||"");
+}
 function valueOf(el: Editable): string {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.textContent || "";
 }
@@ -147,6 +167,21 @@ export function scan(): Snapshot {
   return snapshot;
 }
 
+let profileDocumentId: string | null = null;
+export function scanProfile(offset=0):{snapshot:Snapshot;origin:string;pageKey:string;nextOffset:number|null} {
+  if(mutating||protectedProfilePage())throw Error("Profile fill is paused on login, verification, payment or restricted pages.");
+  const targets=new Map<string,Target>();
+  if(!Number.isSafeInteger(offset)||offset<0||offset>5000)throw Error("Invalid profile review batch.");
+  const eligibleFields=Array.from(document.querySelectorAll<Editable>("input,textarea")).filter(profileEligible);
+  const candidates=eligibleFields.slice(offset,offset+20);
+  for(const el of candidates){
+    const field={id:"profile-"+(targets.size+1),label:labelOf(el),kind:kindOf(el),blank:!valueOf(el).trim()};
+    targets.set(field.id,{element:el,field,original:valueOf(el),profile:true,profileType:el instanceof HTMLInputElement?el.type:"textarea"});
+  }
+  const snapshot:Snapshot={id:newId(),title:takePoints(document.title,150),fields:[...targets.values()].map(t=>t.field),tables:[],pageText:"",selectedText:""};
+  session={snapshot,targets,tables:new Map(),href:location.href,profile:true};
+  return {snapshot,origin:new URL(location.href).origin,pageKey:(profileDocumentId??=newId())+":"+location.href,nextOffset:offset+20<eligibleFields.length?offset+20:null};
+}
 function fail(error: string): Receipt { return { ok: false, applied: 0, error }; }
 // Used only inside the development guide, not exposed through page messages.
 export const visibleForGuide = visible;
@@ -159,23 +194,24 @@ export function reviewedFieldElement(snapshotId: string, fieldId: string): HTMLE
 }
 
 function targetStillValid(t: Target): boolean {
-  return eligible(t.element) && t.field.kind === kindOf(t.element) && t.field.label === labelOf(t.element);
+  return (t.profile ? !protectedProfilePage()&&profileEligible(t.element)&&t.profileType===(t.element instanceof HTMLInputElement?t.element.type:"textarea") : eligible(t.element)) && t.field.kind === kindOf(t.element) && t.field.label === labelOf(t.element);
 }
 
-export async function apply(snapshotId: string, mutations: Mutation[]): Promise<Receipt> {
+export async function apply(snapshotId: string, mutations: Mutation[], profile=false): Promise<Receipt> {
   if (mutating) return fail("An edit is already in progress.");
   mutating = true;
-  try { return await applyInternal(snapshotId, mutations); } finally { mutating = false; }
+  try { return await applyInternal(snapshotId, mutations, profile); } finally { mutating = false; }
 }
 
-async function applyInternal(snapshotId: string, mutations: Mutation[]): Promise<Receipt> {
+async function applyInternal(snapshotId: string, mutations: Mutation[], profile:boolean): Promise<Receipt> {
   const active = session;
-  if (!active || snapshotId !== active.snapshot.id || location.href !== active.href) return fail("Page changed. Review a new task before applying.");
+  if (!active || !!active.profile!==profile || snapshotId !== active.snapshot.id || location.href !== active.href) return fail("Page changed or wrong review mode. Review a new task before applying.");
   if (!Array.isArray(mutations) || mutations.length === 0 || mutations.length > 20) return fail("No valid edits.");
   const ids = new Set<string>();
   const changes: Undo["changes"] = [];
   for (const m of mutations) {
     if (!m || typeof m.fieldId !== "string" || typeof m.value !== "string" || !m.value.trim() || Array.from(m.value).length > 2000 || ids.has(m.fieldId)) return fail("Invalid or duplicate field edit.");
+    if(profile&&!allowedProfileValue(m.value))return fail("This value is not eligible for profile fill.");
     const target = active.targets.get(m.fieldId);
     if (!target || !targetStillValid(target) || target.original !== valueOf(target.element)) return fail("A reviewed field disappeared or changed. Nothing applied.");
     if (target.element instanceof HTMLInputElement && /[\r\n]/.test(m.value)) return fail("Single-line field cannot contain a line break.");
@@ -261,7 +297,7 @@ export function exportTable(snapshotId: string, tableId: string): ExportReceipt 
   return { ok: true, text: data.cells.map(row => row.map(cellCsv).join(",")).join("\r\n") + "\r\n", rows: data.table.rows, truncated: data.table.truncated };
 }
 
-export function registerTaskHandlers() {
+export function registerTaskHandlers(enableProfile=false) {
   const guard = globalThis as typeof globalThis & { __hushTaskListenerInstalled?: boolean };
   if (guard.__hushTaskListenerInstalled) return;
   guard.__hushTaskListenerInstalled = true;
@@ -271,6 +307,11 @@ export function registerTaskHandlers() {
       try { sendResponse({ ok: true, snapshot: scan() }); } catch { sendResponse({ ok: false, error: "Cannot scan this page." }); }
       return false;
     }
+    if (enableProfile && message.type === "HUSH_PROFILE_SCAN") {
+      try { sendResponse({ok:true,...scanProfile(message.offset??0)}); } catch(e){sendResponse({ok:false,error:e instanceof Error?e.message:"Cannot review profile fields."});}
+      return false;
+    }
+    if (enableProfile && message.type === "HUSH_PROFILE_APPLY") {apply(message.snapshotId,message.mutations,true).then(sendResponse).catch(()=>sendResponse(fail("Cannot apply profile.")));return true;}
     if (message.type === "HUSH_TASK_APPLY") { apply(message.snapshotId, message.mutations).then(sendResponse).catch(() => sendResponse(fail("Cannot apply this task."))); return true; }
     if (message.type === "HUSH_TASK_UNDO") { undoChanges(message.undoId).then(sendResponse).catch(() => sendResponse(fail("Cannot undo this task."))); return true; }
     if (message.type === "HUSH_TASK_EXPORT") { sendResponse(exportTable(message.snapshotId, message.tableId)); return false; }
