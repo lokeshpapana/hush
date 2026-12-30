@@ -78,3 +78,29 @@ body:has(.hush-compact-shell){margin:0;background:transparent}
 @media(forced-colors:active){.hush-activity-glass{background:Canvas;color:CanvasText;box-shadow:none;border:1px solid CanvasText}.hush-activity-signal{background:currentColor}.hush-activity-glass>p,.hush-activity-glass small{color:CanvasText}}
 
 .hush-waiting-list{padding-left:21px;margin:5px 0 0;max-height:90px;overflow:auto;font-size:11px}.hush-waiting-list li{margin:3px 0;overflow-wrap:anywhere}
+
+/* Detached translucent reply strip. The control bar remains independent. */
+.hush-task-shell.hush-compact-shell{background:transparent;border:0;box-shadow:none;backdrop-filter:none;padding:4px;overflow:auto;max-height:480px}
+.hush-compact-shell nav.hush-mini-bar{min-height:40px;padding:3px 7px;border-radius:15px;gap:5px;background:rgba(24,35,37,.76);border:1px solid rgba(231,247,242,.31);box-shadow:0 5px 16px #142c3250;backdrop-filter:blur(16px) saturate(125%)}
+.hush-compact-shell .hush-mini-options,.hush-compact-shell .hush-task-panel:not(.hush-compact-tasks){margin:7px 0 0;padding:10px;border:1px solid #ebfff12c;border-radius:12px;background:rgba(25,39,37,.85);backdrop-filter:blur(16px)}
+.hush-compact-shell .hush-compact-tasks{gap:5px}
+.hush-compact-shell .hush-activity-glass{margin:4px 1px;padding:8px 10px;background:rgba(37,53,51,.68);border:1px solid #f6fffa48;border-radius:13px;box-shadow:0 5px 15px #152b3236;backdrop-filter:blur(16px) saturate(125%);color:#f9fbfa}
+.hush-compact-shell .hush-voice-activity{padding:7px 10px;border-radius:12px;background:rgba(30,48,45,.64)}
+.hush-voice-activity .hush-activity-header{min-height:16px;font-size:11px}
+.hush-voice-activity>p{margin:4px 0 1px;font-size:11px}
+.hush-live-transcript{margin-top:4px;padding-top:4px;max-height:70px;overflow:auto}
+.hush-live-transcript p{font-size:12px;margin:2px 0;max-height:58px}
+.hush-compact-shell .hush-action-activity{display:grid;gap:4px;margin:6px 1px 3px;padding:9px 12px;border-radius:17px;background:linear-gradient(120deg,rgba(73,94,90,.66),rgba(30,45,47,.72));border:1px solid rgba(236,253,247,.44);box-shadow:0 6px 19px rgba(18,36,40,.31);backdrop-filter:blur(20px) saturate(130%)}
+.hush-action-activity .hush-activity-header{min-height:17px;font-size:11px;font-weight:650;color:#e5f5ed}
+.hush-action-activity .hush-activity-request{max-height:17px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;border:0;padding:0;margin:0;font-size:10px;color:#d3e4de;font-weight:450}
+.hush-action-activity>p{margin:1px 0;font-size:13px;line-height:1.35;letter-spacing:.005em}
+.hush-action-activity .hush-voice{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:2px 0 0;padding:0}
+.hush-action-activity .hush-voice button{margin:0;padding:4px 8px;border-radius:9px;font-size:10px;color:#edf9f1;border:1px solid #ffffff31;background:#ffffff13}
+.hush-action-activity .hush-voice p{margin:0;font-size:9px;line-height:1.25;flex:1}
+.hush-action-activity.is-working{border-color:#f5d99f85}
+.hush-action-activity.is-error{border-color:#ffbaaa91}
+.hush-compact-shell .hush-task-card{margin:3px 1px;padding:9px 10px;border-radius:12px;background:rgba(26,39,38,.86);border:1px solid #e2fff336;backdrop-filter:blur(12px)}
+.hush-compact-shell .hush-command-form,.hush-compact-shell .hush-task-chips,.hush-compact-shell .hush-task-log,.hush-compact-shell .hush-task-panel footer{background:rgba(25,39,37,.86);border-radius:11px;padding:6px 9px}
+.hush-compact-shell .hush-task-panel>button{background:rgba(33,48,45,.83);border:1px solid #def9e54a}
+@media(prefers-reduced-transparency:reduce){.hush-compact-shell nav.hush-mini-bar,.hush-compact-shell .hush-activity-glass,.hush-compact-shell .hush-task-card,.hush-compact-shell .hush-mini-options,.hush-compact-shell .hush-task-panel:not(.hush-compact-tasks){background:#263330;backdrop-filter:none}}
+@media(forced-colors:active){.hush-compact-shell nav.hush-mini-bar,.hush-compact-shell .hush-activity-glass,.hush-compact-shell .hush-task-card,.hush-compact-shell .hush-mini-options,.hush-compact-shell .hush-task-panel:not(.hush-compact-tasks){background:Canvas;color:CanvasText;box-shadow:none;border:1px solid CanvasText;backdrop-filter:none}.hush-action-activity .hush-activity-header,.hush-action-activity .hush-activity-request{color:CanvasText}}
