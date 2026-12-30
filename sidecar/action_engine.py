@@ -10,6 +10,7 @@ import secrets
 import time
 from pathlib import Path
 
+from provider_router import Router, build_routes
 from shared_provider import (DEFAULT_AUTOML_CONFIG, SharedProviderClient, SharedProviderError, read_provider_settings, choose_provider, check_consent, extension_origin, check_pairing)
 
 # The default offline engine never downloads model weights silently.
@@ -27,6 +28,7 @@ MODES = {
     "draft_reply": "Write only a short, ready-to-review reply using the user's facts. Do not say it was sent. Do not invent commitments or personal facts.",
     "draft_text": "Write only the requested draft text using the user's facts. Do not invent private details or experiences.",
     "answer": "Answer the user's question using the source text if relevant. Say when information is missing.",
+    "chat": "Respond conversationally to the text message only. You cannot see a page, use tools, speak, listen or act. If asked to perform an action, explain that chat cannot perform it. Never claim to have performed an action. Say when information is missing.",
 }
 
 def validate(payload: dict) -> tuple[str, str, str]:
@@ -41,6 +43,8 @@ def validate(payload: dict) -> tuple[str, str, str]:
         raise ValueError("Invalid instruction.")
     if not isinstance(context, str) or len(context) > 6000:
         raise ValueError("Invalid page context.")
+    if mode == "chat" and context != "":
+        raise ValueError("Silent chat cannot include page context.")
     return mode, instruction, context
 
 
@@ -143,7 +147,7 @@ class SharedEngine:
         return await self.client.chat(generation_messages(mode, instruction, context))
 
 
-async def serve_model(engine: LocalEngine | SharedEngine, port: int, *, extension_id: str | None = None, pairing_code: str | None = None):
+async def serve_model(engine: LocalEngine | SharedEngine | Router, port: int, *, extension_id: str | None = None, pairing_code: str | None = None):
     from websockets.asyncio.server import serve
     from websockets.exceptions import ConnectionClosed
     lock = asyncio.Lock()
@@ -172,19 +176,25 @@ async def serve_model(engine: LocalEngine | SharedEngine, port: int, *, extensio
                 if descriptor["requiresConsent"]:
                     check_pairing(payload, pairing_code)
                     check_consent(payload, descriptor, mode, context)
+                    if isinstance(engine, Router):
+                        engine.check_scope(payload, instruction, context)
             except (ValueError, SharedProviderError) as exc:
                 await ws.send(json.dumps({"ok": False, "error": str(exc)}))
                 return
             start = time.monotonic()
             async with lock:
-                if isinstance(engine, SharedEngine):
+                actual = {"model": descriptor["model"], "provider": descriptor["provider"]}
+                if isinstance(engine, Router):
+                    model_text, spec, attempted = await engine.chat(generation_messages(mode, instruction, context), instruction)
+                    actual = {"model": spec.model, "provider": spec.name, "attemptedProviders": attempted}
+                elif isinstance(engine, SharedEngine):
                     model_text = await engine.generate(mode, instruction, context)
                 else:
                     model_text = await asyncio.to_thread(engine.generate, mode, instruction, context)
                 result, method = prepare_result(mode, model_text, context)
                 if descriptor["mode"] == "shared":
                     method = {"local_model": "shared_provider", "local_model_extractive": "provider_extractive"}.get(method, method)
-            await ws.send(json.dumps({"ok": True, "text": result, "method": method, "model": engine.model_id, "provider": descriptor["provider"], "mode": descriptor["mode"], "timingMs": round((time.monotonic() - start) * 1000)}))
+            await ws.send(json.dumps({"ok": True, "text": result, "method": method, **actual, "mode": descriptor["mode"], "timingMs": round((time.monotonic() - start) * 1000)}))
         except ConnectionClosed:
             # The popup may inspect the provider descriptor and close without approving.
             return
@@ -218,15 +228,22 @@ def main():
     parser.add_argument("--automl-config", type=Path, default=DEFAULT_AUTOML_CONFIG, help="Existing AutoML backend .env path; never copied.")
     parser.add_argument("--extension-id", help="Intended Chromium extension ID or Firefox moz-extension:// internal UUID origin (required for shared-provider generation).")
     parser.add_argument("--check", action="store_true", help="Offline synthetic inference, or configuration-only check for shared providers.")
+    parser.add_argument("--dev-provider-group", help="Development only: ordered distinct nvidia,groq,cloudflare list. Requires exact free-account/model attestation per provider.")
     args = parser.parse_args()
+    if args.dev_provider_group and args.shared_provider:
+        parser.error("Choose either single-provider or development group mode.")
     pairing_code = None
-    if args.shared_provider:
+    if args.shared_provider or args.dev_provider_group:
         try:
-            spec = choose_provider(read_provider_settings(args.automl_config), args.shared_provider)
+            if args.dev_provider_group:
+                config = read_provider_settings(args.automl_config) if any(p != "nvidia" for p in args.dev_provider_group.split(",")) else {}
+                engine = Router(build_routes(config, args.dev_provider_group))
+            else:
+                spec = choose_provider(read_provider_settings(args.automl_config), args.shared_provider)
+                engine = SharedEngine(SharedProviderClient(spec))
         except SharedProviderError as exc:
             raise SystemExit(str(exc)) from None
-        engine = SharedEngine(SharedProviderClient(spec))
-        print(f"Shared provider configured: {spec.name} / {spec.model} (no local weights loaded; per-task approval required)", flush=True)
+        print(f"Shared provider configured: {engine.descriptor().get('routes', [{'provider':engine.descriptor()['provider'], 'model':engine.descriptor()['model']}])} (no local weights loaded; per-task approval required)", flush=True)
         if args.check:
             print("Configuration check only. No provider request sent.", flush=True)
             return

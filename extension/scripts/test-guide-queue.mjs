@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import {build} from "esbuild";
+const b=await build({entryPoints:["src/guide/queue.ts"],bundle:true,write:false,platform:"node",format:"esm"});
+const {runReviewedQueue}=await import("data:text/javascript;base64,"+Buffer.from(b.outputFiles[0].text).toString("base64"));
+const steps=[{kind:"point",label:"Overview"},{kind:"click",label:"Details"},{kind:"fill",label:"Feedback",value:"Great"}];
+const plan={tabId:1,pageKey:"document",steps,next:0};
+const preview=p=>({ok:true,token:"token"+p.next,pageKey:"document",description:"step",step:steps[p.next]});
+let events=[],stopped=false;
+const hooks={stopped:()=>stopped,show:(p,r)=>events.push("review "+p.next),beforeAction:async()=>{},execute:async(p,r)=>events.push("verified "+p.next),preview:async p=>preview(p)};
+let r=await runReviewedQueue(plan,preview(plan),hooks);
+assert.deepEqual(r,{completed:3,stopped:false});assert.deepEqual(events,["review 0","verified 0","review 1","verified 1","review 2","verified 2"]);
+events=[];stopped=false;r=await runReviewedQueue(plan,preview(plan),{...hooks,execute:async p=>{events.push(p.next);stopped=true;}});
+assert.deepEqual(r,{completed:1,stopped:true});assert.deepEqual(events,["review 0",0]);
+stopped=false;events=[];await assert.rejects(runReviewedQueue(plan,preview(plan),{...hooks,execute:async p=>{events.push(p.next);if(p.next===1)throw Error("blocked")}}),/blocked/);assert(!events.includes(2));
+events=[];await assert.rejects(runReviewedQueue(plan,preview(plan),{...hooks,preview:async p=>({...preview(p),pageKey:"new document"})}),/approved page/);assert(!events.includes("verified 1"));
+events=[];await assert.rejects(runReviewedQueue(plan,{...preview(plan),step:{kind:"scroll",direction:"up"}},hooks),/exact step/);assert.equal(events.length,0);
+console.log("PASS approved repetitive queue sequencing, verified completion, stop, first failure, changed document and changed step.");

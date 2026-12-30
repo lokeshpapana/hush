@@ -32,6 +32,10 @@ class SharedProviderError(RuntimeError):
     """Safe, credential-free error suitable for a popup/status message."""
 
 
+class TransientProviderError(SharedProviderError):
+    """Only a bounded, already-consented group may fall back on this error."""
+
+
 @dataclass(frozen=True)
 class ProviderSpec:
     name: str
@@ -169,6 +173,8 @@ def check_consent(payload: dict, descriptor: dict, mode: str, context: str) -> N
     include = consent.get("includePageContext")
     if type(include) is not bool or (not include and context):
         raise SharedProviderError("Page data was not approved for this task.")
+    if mode == "chat" and (include or context):
+        raise SharedProviderError("Silent chat permits message-only approval.")
     if mode in {"summary", "explain"} and not context.strip():
         raise SharedProviderError("This page analysis needs an approved source selection or the offline model.")
 
@@ -176,9 +182,10 @@ def check_consent(payload: dict, descriptor: dict, mode: str, context: str) -> N
 class SharedProviderClient:
     """One bounded request per approved generation; no retries/redirects/fallbacks."""
 
-    def __init__(self, spec: ProviderSpec, *, transport=None):
+    def __init__(self, spec: ProviderSpec, *, transport=None, strict=False):
         self.spec = spec
         self.transport = transport
+        self.strict = strict
         self.recent: deque[float] = deque()
 
     async def chat(self, messages: list[dict[str, str]]) -> str:
@@ -200,6 +207,13 @@ class SharedProviderClient:
         else:
             body.update({"temperature": spec.temperature, "max_tokens": spec.max_tokens})
             headers["Authorization"] = "Bearer " + spec.api_key
+            if spec.name == "nvidia":
+                headers["Accept"] = "application/json"
+                if spec.model == "nvidia/nemotron-3.5-super-vl-120b-a12b":
+                    # Bound reasoning within the existing short draft limit.
+                    body["reasoning_effort"] = "low"
+                elif spec.model == "nvidia/nemotron-3.5-lightning-30b-a3b":
+                    body["reasoning_budget"] = min(64, spec.max_tokens // 4)
         try:
             # HTTPX phase timeouts alone do not bound a response that trickles bytes.
             # Native async I/O lets the deadline cancel and close the stream before releasing the server lock.
@@ -208,7 +222,9 @@ class SharedProviderClient:
                 async with http.stream("POST", spec.endpoint, headers=headers, json=body) as response:
                     if response.status_code != 200:
                         if response.status_code == 429:
-                            raise SharedProviderError(f"{spec.name} is rate-limited or its quota is exhausted. No fallback request was sent.")
+                            raise TransientProviderError(f"{spec.name} is rate-limited or its quota is exhausted. No fallback request was sent.")
+                        if response.status_code in {502, 503, 504}:
+                            raise TransientProviderError(f"{spec.name} is temporarily unavailable. No fallback request was sent.")
                         raise SharedProviderError(f"{spec.name} rejected the task (HTTP {response.status_code}). No fallback request was sent.")
                     data = bytearray()
                     async for chunk in response.aiter_bytes():
@@ -220,7 +236,9 @@ class SharedProviderClient:
         except SharedProviderError:
             raise
         except TimeoutError:
-            raise SharedProviderError(f"{spec.name} exceeded the total request deadline. No fallback request was sent.") from None
+            raise TransientProviderError(f"{spec.name} exceeded the total request deadline. No fallback request was sent.") from None
+        except (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError, httpx.TimeoutException):
+            raise TransientProviderError(f"{spec.name} connection interrupted. No fallback request was sent.") from None
         except (httpx.HTTPError, ValueError, TypeError, UnicodeError):
             raise SharedProviderError(f"{spec.name} could not complete the request. Check the configured provider. No fallback request was sent.") from None
         try:
@@ -229,7 +247,11 @@ class SharedProviderClient:
                     raise SharedProviderError("Provider response exceeded the output cap. Try a shorter request.")
                 message = decoded["message"]
             else:
+                if self.strict and (not isinstance(decoded.get("choices"), list) or len(decoded["choices"]) != 1):
+                    raise SharedProviderError("Ambiguous provider response; no result used.")
                 choice = decoded["choices"][0]
+                if self.strict and choice.get("finish_reason") not in {None, "stop"}:
+                    raise SharedProviderError("Provider stopped without a complete safe draft; no result used.")
                 if choice.get("finish_reason") == "length":
                     raise SharedProviderError("Provider response exceeded the output cap. Try a shorter request.")
                 message = choice["message"]

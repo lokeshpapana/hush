@@ -11,6 +11,12 @@ let mutating = false;
 const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, "0")).join("");
 
 const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
+function takePoints(text: string, limit: number): string {
+  // Iteration preserves complete Unicode code points without expanding the whole page.
+  let out = "", count = 0;
+  for (const point of text) { if (count++ >= limit) break; out += point; }
+  return out;
+}
 const SENSITIVE = /(?:password|passcode|pin\b|otp\b|security.?code|verification.?code|secret|token|api.?key|credit.?card|debit.?card|cvv|cvc|bank|account.?number|aadhaar|ssn\b|social.?security|date.?of.?birth|dob\b|e.?mail|phone|mobile|address|postal|zip.?code|passport|username|user.?name|full.?name|first.?name|last.?name|legal.?name|salary|login|search)/i;
 const SENSITIVE_AUTOCOMPLETE = /(?:name|email|tel|address|postal|cc-|username|password|one-time-code|bday|sex|transaction)/i;
 
@@ -75,10 +81,11 @@ function boundedText(): string {
     if (!parent || parent.closest("script, style, noscript, nav, footer, aside, form, input, textarea, select, [contenteditable], [hidden], [aria-hidden='true']") || !visible(parent)) continue;
     const chunk = normalize(node.textContent || "");
     if (!chunk) continue;
-    parts.push(chunk.slice(0, 6000 - total)); total += chunk.length + 1;
+    const part = takePoints(chunk, 6000 - total);
+    parts.push(part); total += Array.from(part).length + 1;
     if (total >= 6000) break;
   }
-  return parts.join("\n").slice(0, 6000);
+  return takePoints(parts.join("\n"), 6000);
 }
 
 function selectedText(): string {
@@ -86,7 +93,7 @@ function selectedText(): string {
   const anchor = selection?.anchorNode?.parentElement;
   const focus = selection?.focusNode?.parentElement;
   if (!selection || anchor?.closest("form, input, textarea, select, [contenteditable]") || focus?.closest("form, input, textarea, select, [contenteditable]")) return "";
-  return selection.toString().trim().slice(0, 6000);
+  return takePoints(selection.toString().trim(), 6000);
 }
 
 function captureTable(el: HTMLTableElement, index: number): TableData {
@@ -141,6 +148,16 @@ export function scan(): Snapshot {
 }
 
 function fail(error: string): Receipt { return { ok: false, applied: 0, error }; }
+// Used only inside the development guide, not exposed through page messages.
+export const visibleForGuide = visible;
+export function reviewedFieldElement(snapshotId: string, fieldId: string): HTMLElement | null {
+  const active = session;
+  const target = active?.targets.get(fieldId);
+  if (!active || active.snapshot.id !== snapshotId || active.href !== location.href
+      || !target || !targetStillValid(target) || target.original !== valueOf(target.element)) return null;
+  return target.element;
+}
+
 function targetStillValid(t: Target): boolean {
   return eligible(t.element) && t.field.kind === kindOf(t.element) && t.field.label === labelOf(t.element);
 }

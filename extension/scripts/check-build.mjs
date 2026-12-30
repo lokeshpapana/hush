@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-for (const dir of ["dist", "dist-lite", ...["dist-firefox", "dist-firefox-lite", "dist-edge-store-lite"].filter(dir => existsSync(join(dir, "manifest.json")))]) {
+for (const dir of ["dist", "dist-lite", ...["dist-firefox", "dist-firefox-lite", "dist-edge-store-lite", "dist-edge-store-next"].filter(dir => existsSync(join(dir, "manifest.json")))]) {
   const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   for (const path of [
     manifest.background.service_worker || manifest.background.page,
@@ -20,14 +20,18 @@ for (const dir of ["dist", "dist-lite", ...["dist-firefox", "dist-firefox-lite",
     assert.ok(manifest.browser_specific_settings.gecko.id);
     assert.ok(readFileSync(join(dir, "background.html"), "utf8").includes('type="module"'));
   }
-  if (dir === "dist-edge-store-lite") {
+  if (dir.startsWith("dist-edge-store-")) {
     assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:9138");
     assert.deepEqual(Object.values(manifest.icons), ["icons/store-16.png","icons/store-48.png","icons/store-128.png"]);
   }
   const script = readFileSync(join(dir, "src/content-script.js"), "utf8");
   assert.ok(script.includes("HUSH_TASK_SCAN"), `${dir}: missing task handler`);
-  if (dir === "dist-edge-store-lite") {
+  if (dir.startsWith("dist-edge-store-")) {
     assert.ok(!script.includes("HUSH_EXTRACT") && !script.includes("HUSH_AUTOFILL"), "Legacy handlers must not be included in proposed store package.");
+    if (dir === "dist-edge-store-next") {
+      assert.equal(manifest.version,"1.1.0");
+      assert.ok(script.includes("HUSH_GUIDE_PREVIEW") && script.includes("HUSH_GUIDE_EXECUTE"));
+    } else assert.ok(!script.includes("HUSH_GUIDE_PREVIEW"));
   } else assert.ok(script.includes("HUSH_EXTRACT"), `${dir}: missing legacy extraction handler`);
 }
 console.log("Chromium and any generated Firefox build asset checks passed");

@@ -12,7 +12,7 @@ export type Snapshot = {
 export type Mutation = { fieldId: string; value: string };
 export type Receipt = { ok: boolean; applied: number; error?: string; undoId?: string; rollbackFailed?: boolean };
 export type ExportReceipt = { ok: boolean; text?: string; error?: string; rows?: number; truncated?: boolean };
-export type ActionKind = "summary" | "explain" | "draft_reply" | "draft_text" | "answer";
+export type ActionKind = "summary" | "explain" | "draft_reply" | "draft_text" | "answer" | "chat";
 export type Plan =
   | { kind: "fill"; assignments: { label: string; value: string }[] }
   | { kind: "table"; choice?: number }
