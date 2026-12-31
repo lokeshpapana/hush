@@ -21,7 +21,11 @@
     "test:topbar-dev": "node scripts/test-topbar-dev.mjs",
     "test:topbar-dev-build": "node scripts/check-topbar-dev-build.mjs",
     "build:topbar-friendly": "tsc && vite build --config vite.config.topbar-friendly.ts",
-    "test:topbar-friendly": "node scripts/test-friendly-review.mjs"
+    "test:topbar-friendly": "node scripts/test-friendly-review.mjs",
+    "build:current": "tsc && vite build --config vite.config.design-ordinary-review.ts",
+    "build:design-review": "tsc && vite build --config vite.config.design-review.ts",
+    "build:text-review": "tsc && vite build --config vite.config.text-review.ts",
+    "test:current": "node scripts/test-action-first.mjs && node scripts/test-design-review.mjs && node scripts/test-text-review.mjs && node scripts/test-topbar-dev.mjs && node scripts/test-topbar.mjs && node scripts/test-friendly-review.mjs && node scripts/test-groq-review-preview.mjs && npm run test:tier-routing && npm run test:research-contract"
   },
   "dependencies": {
     "react": "^18.3.1",

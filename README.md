@@ -4,6 +4,24 @@
 
 Hush Lite is a privacy-first browser assistant for reviewed form edits, draft replies, page artifacts, summaries and explanations. Offline Tasks use cached SmolLM2 weights; optional shared-provider Tasks use an explicitly approved existing AutoML provider without loading local weights. The legacy Suggestions engine remains separate.
 
+## Current development prototype (31 December 2026)
+
+The current source is the compact action-first Hush command bar. See the [design notes](HUSH_DESIGN_REVIEW_20261231.md). Clear eligible typed commands act immediately; a genuinely missing field or value can trigger up to two clarification questions. Results are shown only when needed, and successful field changes offer Undo. Hush never clicks Submit or Send, bypasses protected pages, automatically enables audio, or uses paid fallback. Websites may independently autosave field edits.
+
+To review this version on an actual Chromium browser:
+
+```sh
+cd extension
+npm ci
+npm run build:current
+```
+
+In Chrome or Edge, load the unpacked `extension/dist-design-ordinary-review` directory and activate Hush from the toolbar on an ordinary HTTP(S) page. This is the **experimental ordinary-page development build**, not a store release. Its protected-page check refuses password/payment/verification controls, unverified frames and browser-internal pages. Text actions need no model. Click-to-speak uses the separately managed local Groq Turbo connection only after verified free-tier setup and microphone permission; it stages an editable transcript for Send. No credentials are shipped. A hosted UI preview is intentionally limited to a practice fixture and cannot control other tabs or the microphone.
+
+The previous fixture-only design and microphone-free text candidate remain reproducible with `npm run build:design-review` and `npm run build:text-review`. Existing 1.0 Full/Lite and store commands are preserved below. The current branch is source, not a claim of release approval: ordinary-site, native microphone and real-user acceptance remain outstanding. Do not tag or publish a store release until they pass.
+
+For the current automated checks, build both fixture editions (the test suite checks their bundles) and run `npm run test:current`. Run `npm run test:tasks` and the Full/Lite build tests for compatibility.
+
 ## 1.1 Store-next review candidate (not published)
 
 The 1.1 review edition recommends an optional paired local speech model

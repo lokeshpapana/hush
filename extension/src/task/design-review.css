@@ -1,0 +1,41 @@
+/* Reference design: compact graphite command card; independent, neutral frosted output. */
+.hush-topbar-trusted:has(.hush-design){min-height:0;background:linear-gradient(135deg,#c9cbd2,#e2e2e6);color:#fff;padding:8px}
+.hush-topbar-trusted:has(.hush-design) .hush-trusted-caption{display:none}
+.hush-task-shell.hush-design{width:100%;max-width:100%;max-height:none;padding:0;overflow:visible;font:13px/1.45 system-ui,sans-serif;color:#f9fafb}
+.hush-design .hush-task-panel{gap:10px}
+.hush-design .hush-command-form,.hush-design .hush-design-command{display:flex;flex-direction:column;gap:11px;padding:13px 15px 11px;border-radius:17px;background:#181b1e;box-shadow:0 6px 14px #15171c35;border:1px solid #27292d}
+.hush-design .hush-design-heading{display:flex;align-items:center;gap:10px;padding:0}
+.hush-design-heading strong{font-size:19px;font-weight:650;letter-spacing:-.4px}
+.hush-design-dot{width:8px;height:8px;background:#bec2c9;border-radius:50%;box-shadow:0 0 6px #ddd6}
+.hush-design-dot.live{background:#9be4b5;box-shadow:0 0 7px #9be4b5}
+.hush-design-dot.working{background:#e4c292}
+.hush-design .hush-design-close,.hush-design .hush-output-heading button{margin-left:auto;background:none;border:0;padding:0 4px;color:#fff;font-size:24px;line-height:1;min-width:28px;height:28px}
+.hush-design .hush-command-form label[for=hush-task-command]{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.hush-design .hush-command-form textarea{min-height:42px;max-height:130px;border:1px solid #53565d;border-radius:12px;padding:10px 12px;background:#26292e;color:#fff;font:15px/1.4 system-ui,sans-serif;resize:vertical}
+.hush-design .hush-command-form textarea::placeholder{color:#b3b5bd}
+.hush-design .hush-command-form textarea:focus{outline:2px solid #b3b5bd;outline-offset:1px}
+.hush-design-tools{display:flex;align-items:center;gap:11px;border-top:1px solid #55585d;padding-top:8px;position:relative;flex-wrap:wrap}
+.hush-design-divider{height:24px;width:1px;background:#55585d;margin:0 1px}
+.hush-design .hush-design-icon{display:grid;place-items:center;background:transparent;padding:4px;border:0;border-radius:6px;color:#f6f7f9;min-width:30px;min-height:30px}
+.hush-design .hush-design-icon.is-recording{color:#99e3b8;background:#ffffff14}
+.hush-design .hush-design-send{display:grid;place-items:center;margin-left:auto;border:1px solid #dedfe3;border-radius:50%;width:34px;height:34px;background:#f0f1f4;color:#191c20;padding:0}
+.hush-design .hush-design-send:disabled{opacity:.55}
+.hush-design .hush-design-output{display:flex;flex-direction:column;gap:7px;padding:13px 15px;background:linear-gradient(125deg,rgba(111,127,146,.92),rgba(142,148,157,.92) 70%,rgba(152,143,130,.92));border:1px solid #f1f3f6c0;border-radius:17px;box-shadow:0 5px 12px #242a3540;backdrop-filter:blur(20px);color:#fff;overflow-wrap:anywhere}
+.hush-output-heading{display:flex;align-items:center;gap:8px}
+.hush-output-heading strong{font-size:18px;font-weight:650;text-shadow:0 1px 2px #20232b30}
+.hush-design .hush-activity-glass.hush-action-activity{border:0;background:none;box-shadow:none;padding:0;margin:0;backdrop-filter:none;color:white;gap:5px}
+.hush-design .hush-action-activity .hush-activity-header{display:none}
+.hush-design .hush-action-activity .hush-activity-request{color:#f3f4f6}
+.hush-design .hush-action-activity p{font-size:14px;line-height:1.4;color:white}
+.hush-design .hush-task-card{background:#272d37bd;border:1px solid #ffffff40;border-radius:10px;margin:0;box-shadow:none;backdrop-filter:none}
+.hush-design .hush-task-card p,.hush-design .hush-task-card small{color:#e1e3e8}
+.hush-design .hush-task-card h2{margin:0}
+.hush-design .hush-task-log{background:#272d37bd;color:#fff;margin:0}
+.hush-design .hush-design-options,.hush-design .hush-design-speech-consent{background:#22262d;border:1px solid #ffffff35;border-radius:11px;padding:10px;color:#fff;display:grid;gap:8px}
+.hush-design .hush-design-speech-consent{flex-basis:100%;order:5}
+.hush-design .hush-design-speech-consent p,.hush-design .hush-design-speech p{margin:0}
+.hush-design .hush-design-options{margin-top:10px}.hush-design-options header{display:flex;align-items:center;justify-content:space-between}
+.hush-design-options a{color:#e1e8f5}
+.hush-design .hush-design-speech{margin-top:10px}
+@media(prefers-reduced-transparency:reduce){.hush-design .hush-design-output{background:#596270;backdrop-filter:none}}
+@media(forced-colors:active){.hush-design .hush-command-form,.hush-design .hush-design-output{background:Canvas;color:CanvasText;border:1px solid CanvasText;backdrop-filter:none}}

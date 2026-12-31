@@ -57,3 +57,10 @@ extension/dist-edge-store-next/
 # Private local Hush provisioning, never publish or commit
 managed-connection.json
 extension/dist-topbar-friendly/
+
+# Current experimental design outputs
+extension/dist-text-review/
+extension/dist-design-review/
+extension/dist-design-ordinary-review/
+extension/dist-topbar-dev/
+extension/dist-topbar-review/

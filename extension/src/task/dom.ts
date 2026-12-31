@@ -1,4 +1,6 @@
 import type { Field, Mutation, Receipt, Snapshot, Table, ExportReceipt } from "./types";
+import {inspectTopbarPage} from "../panel/topbarPageProof";
+declare const __HUSH_TOPBAR_DEV__:boolean;
 import {allowedProfileLabel,allowedProfileValue,forbiddenProfileLabel,oneTimeCodeLabel,profileKey} from "../profile/policy";
 
 type Editable = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
@@ -55,6 +57,9 @@ function eligible(el: Editable): boolean {
     && !SENSITIVE_AUTOCOMPLETE.test(el.getAttribute("autocomplete") || "");
 }
 
+function protectedDirectPage():boolean{
+  return protectedProfilePage()||(typeof __HUSH_TOPBAR_DEV__!=="undefined"&&__HUSH_TOPBAR_DEV__&&!inspectTopbarPage(location.href).ok);
+}
 function protectedProfilePage():boolean {
   const href=location.href;
   if(!/^https?:\/\//i.test(href)||/(?:\/(?:login|signin|sign-in|checkout|payment|verify|oauth|auth)(?:[/?#]|$))/i.test(href))return true;
@@ -203,13 +208,14 @@ function targetStillValid(t: Target): boolean {
   return (t.profile ? !protectedProfilePage()&&profileEligible(t.element)&&t.profileType===(t.element instanceof HTMLInputElement?t.element.type:"textarea") : eligible(t.element)) && t.field.kind === kindOf(t.element) && t.field.label === labelOf(t.element);
 }
 
-export async function apply(snapshotId: string, mutations: Mutation[], profile=false): Promise<Receipt> {
+export async function apply(snapshotId: string, mutations: Mutation[], profile=false, direct=false): Promise<Receipt> {
   if (mutating) return fail("An edit is already in progress.");
   mutating = true;
-  try { return await applyInternal(snapshotId, mutations, profile); } finally { mutating = false; }
+  try { return await applyInternal(snapshotId, mutations, profile, direct); } finally { mutating = false; }
 }
 
-async function applyInternal(snapshotId: string, mutations: Mutation[], profile:boolean): Promise<Receipt> {
+async function applyInternal(snapshotId: string, mutations: Mutation[], profile:boolean,direct:boolean): Promise<Receipt> {
+  if(direct&&protectedDirectPage())return fail("Protected page. Nothing changed.");
   const active = session;
   if (!active || !!active.profile!==profile || snapshotId !== active.snapshot.id || location.href !== active.href) return fail("Page changed or wrong review mode. Review a new task before applying.");
   if (!Array.isArray(mutations) || mutations.length === 0 || mutations.length > 20) return fail("No valid edits.");
@@ -232,7 +238,7 @@ async function applyInternal(snapshotId: string, mutations: Mutation[], profile:
   try {
     for (const change of changes) {
       if (change.before === change.after) continue;
-      if (location.href !== active.href || !targetStillValid(change.target) || valueOf(change.target.element) !== change.before) throw new Error("Field changed during apply.");
+      if (location.href !== active.href || (direct&&protectedDirectPage()) || !targetStillValid(change.target) || valueOf(change.target.element) !== change.before) throw new Error("Field changed during apply.");
       attempted.push(change); setValue(change.target.element, change.after);
     }
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -318,7 +324,7 @@ export function registerTaskHandlers(enableProfile=false) {
       return false;
     }
     if (enableProfile && message.type === "HUSH_PROFILE_APPLY") {apply(message.snapshotId,message.mutations,true).then(sendResponse).catch(()=>sendResponse(fail("Cannot apply profile.")));return true;}
-    if (message.type === "HUSH_TASK_APPLY") { apply(message.snapshotId, message.mutations).then(sendResponse).catch(() => sendResponse(fail("Cannot apply this task."))); return true; }
+    if (message.type === "HUSH_TASK_APPLY") { apply(message.snapshotId, message.mutations,false,message.direct===true).then(sendResponse).catch(() => sendResponse(fail("Cannot apply this task."))); return true; }
     if (message.type === "HUSH_TASK_UNDO") { undoChanges(message.undoId).then(sendResponse).catch(() => sendResponse(fail("Cannot undo this task."))); return true; }
     if (message.type === "HUSH_TASK_EXPORT") { sendResponse(exportTable(message.snapshotId, message.tableId)); return false; }
     return false;

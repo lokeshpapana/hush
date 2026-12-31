@@ -47,6 +47,17 @@ receipt=await apply(snap.id,edits);assert.equal(receipt.ok,true);
 fields[1].oninput=()=>{setTimeout(()=>{location.href="https://fixture.invalid/two";},5);};
 assert.equal((await undoChanges(receipt.undoId)).ok,false);
 console.log("6 synthetic DOM transaction/navigation/rollback checks passed.");
+// Explicit action-first path must remain subject to document, password and route guards.
+snap=reset();
+receipt=await apply(snap.id,edits,false,true);
+assert.equal(receipt.ok,true);assert.deepEqual(fields.map(f=>f.value),["new","new"]);
+assert.equal((await undoChanges(receipt.undoId)).ok,true);
+snap=reset();fields.push(Object.assign(new Element("Password"),{type:"password"}));
+receipt=await apply(snap.id,edits,false,true);assert.equal(receipt.ok,false);assert.equal(fields[0].value,"old");
+snap=reset();location.href="https://fixture.invalid/login";snap=scan();
+receipt=await apply(snap.id,edits,false,true);assert.equal(receipt.ok,false);assert.equal(fields[0].value,"old");
+console.log("Action-first exact apply/undo and protected document refusal passed.");
+
 // Browser DOM limits remain UTF-16, while Hush's user-level cap is Unicode code points.
 const boundary="a".repeat(1999)+"😀";
 snap=reset();

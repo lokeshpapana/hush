@@ -3,6 +3,7 @@ import {PANEL_GRANT_MAX_AGE,grantMatches,type PanelGrant} from "./panel/target";
 import {TOPBAR_CONTROL_PATH,TOPBAR_PORT,topbarUrl,topbarDev,allowedAction,allowedFocus,usableControlWindow,TopbarFocusSettler,cleanStatus,type OverlayStatus} from "./panel/topbarProtocol";
 import {mountTopbar,updateTopbar,removeTopbar} from "./panel/topbarOverlay";
 import {inspectTopbarPage} from "./panel/topbarPageProof";
+import {textOnlyEdition,designReviewEdition} from "./task/textEdition";
 type Session={grant:PanelGrant;epoch:number;controlWindow?:number;controlTab?:number;controlDocument?:string;consumed:boolean;opening:boolean;paused:boolean;status:OverlayStatus;revision:number;port?:chrome.runtime.Port;focus?:TopbarFocusSettler};
 const sessions=new Map<number,Session>(),epochs=new Map<number,number>(),attachingTabs=new Map<number,number>();
 function bump(win:number){const epoch=(epochs.get(win)||0)+1;epochs.set(win,epoch);return epoch;}
@@ -14,6 +15,7 @@ function invalidate(win:number){
   if(!s)return;
   s.focus?.cancel();
   publish({type:"HUSH_TOPBAR_REVOKED",token:s.grant.token});
+  if(textOnlyEdition||designReviewEdition)void chrome.tabs.sendMessage(s.grant.tabId,{type:"HUSH_GUIDE_CANCEL"},{documentId:s.grant.documentId}).catch(()=>{});
   try{s.port?.disconnect();}catch{}
   void chrome.scripting.executeScript({target:{tabId:s.grant.tabId,documentIds:[s.grant.documentId]},func:removeTopbar,args:[s.grant.token]}).catch(()=>{});
   if(s.controlWindow!==undefined)void chrome.windows.remove(s.controlWindow).catch(()=>{});
@@ -73,10 +75,10 @@ chrome.action.onClicked.addListener(tab=>{
       if(epochs.get(windowId)!==epoch||focused.id!==windowId||focused.focused!==true)return;
       blockedBadge(tabId,"");
       s={grant,epoch,consumed:false,opening:true,paused:false,status:{mic:"off",task:"idle",silent:false},revision:0};sessions.set(windowId,s);
-      const overlay=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:mountTopbar,args:[grant.token]});
+      const overlay=await chrome.scripting.executeScript({target:{tabId,documentIds:[documentId]},func:mountTopbar,args:[grant.token,textOnlyEdition]});
       if(!alive(s)||!overlay.some(x=>x.result===true)){if(alive(s))invalidate(windowId);return;}
       // This is top-level browser-owned extension UI, never framed by the webpage.
-      const win=await chrome.windows.create({url:controlUrl(grant.token),type:"popup",width:380,height:260,focused:true});
+      const win=await chrome.windows.create({url:controlUrl(grant.token),type:"popup",width:designReviewEdition?500:380,height:designReviewEdition?235:textOnlyEdition?440:260,focused:true});
       if(!alive(s)){if(win?.id!==undefined)void chrome.windows.remove(win.id).catch(()=>{});return;}
       if(win?.id===undefined){invalidate(windowId);return;}
       s.controlWindow=win.id;

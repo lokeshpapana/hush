@@ -1,0 +1,8 @@
+.hush-text-only .hush-text-nav{gap:5px;border-radius:10px;min-height:34px}
+.hush-text-only .hush-text-status{flex:1;color:#c8dfd8;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px}
+.hush-text-only .hush-text-close{font-size:21px;line-height:1}
+.hush-text-only .hush-command-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:6px;padding:4px 2px}
+.hush-text-only .hush-command-form label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.hush-text-only .hush-command-form textarea{font-size:13px;resize:vertical;min-height:40px;grid-column:1}
+.hush-text-only .hush-command-form .hush-task-primary{height:40px;padding:0 11px;grid-column:2}
+.hush-text-only .hush-activity-glass.is-working .hush-activity-signal{box-shadow:none}

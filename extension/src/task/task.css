@@ -30,3 +30,5 @@
 .hush-task-item pre,.hush-task-output{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:4px 0;max-height:180px;overflow:auto}
 .hush-task-log{font-size:11px;color:#a8b0be}
 .hush-task-log p{margin:4px 0;overflow-wrap:anywhere}
+
+.hush-task-results{display:contents}

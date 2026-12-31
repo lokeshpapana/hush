@@ -1,5 +1,6 @@
 import { scan, apply, reviewedFieldElement, visibleForGuide } from "../task/dom";
 import { matchField } from "../task/planner";
+import {textOnlyEdition,designReviewEdition} from "../task/textEdition";
 import { describeStep, normalizedLabel, validateStep, type GuideStep, type GuidePreview, type GuideResult } from "./steps";
 
 type ClickTarget = { element: HTMLElement; read: () => boolean; initial: boolean; expected: boolean };
@@ -18,8 +19,17 @@ const documentNonce = randomToken();
 const pageKey = () => documentNonce + "|" + location.href;
 const BLOCKED = /(?:\b(?:send|submit|delete|remove|purchase|buy|pay|checkout|order|transfer|publish|post|approve|authorize|sign[- ]?in|log[- ]?in|register|password|credential|account|subscribe|unsubscribe|cancel|confirm|accept|download|upload|grant|install|reset|save|share|payment|billing|bank|token|otp|api.?key)\b)/i;
 
+// The static practice site intentionally embeds its synthetic fixture. This
+// build-time exception is absent from every browser extension distribution.
+declare const __HUSH_SYNTHETIC_FIXTURE__:boolean;
+function withinHostedPracticeFixture():boolean {
+  if(typeof __HUSH_SYNTHETIC_FIXTURE__==="undefined"||!__HUSH_SYNTHETIC_FIXTURE__)return false;
+  try{return window.top===window.parent&&window.parent!==window&&window.parent.location.origin===location.origin&&
+      ["/fixture","/fixture.html"].includes(location.pathname)&&window.frameElement?.id==="fixture"&&
+      chrome.runtime.id==="synthetic-cloud-preview";}catch{return false;}
+}
 function ordinaryPage(): boolean {
-  if (window.top !== window || document.visibilityState !== "visible" || !["http:", "https:"].includes(location.protocol)) return false;
+  if ((window.top !== window&&!withinHostedPracticeFixture()) || document.visibilityState !== "visible" || !["http:", "https:"].includes(location.protocol)) return false;
   return !["chromewebstore.google.com", "addons.mozilla.org", "microsoftedge.microsoft.com"].includes(location.hostname)
     && !(location.hostname === "chrome.google.com" && location.pathname.startsWith("/webstore"));
 }
@@ -225,6 +235,8 @@ export function registerGuideHandlers() {
   const api = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender.id !== api.runtime.id || !msg || typeof msg.type !== "string") return false;
+    if((textOnlyEdition||designReviewEdition)&&msg.type==="HUSH_TASK_POINT"){const target=ordinaryPage()&&typeof msg.snapshotId==="string"&&typeof msg.fieldId==="string"?reviewedFieldElement(msg.snapshotId,msg.fieldId):null;if(!target){sendResponse({ok:false});return false;}reveal(target);showCursor(target,"Review this field");sendResponse({ok:true});return false;}
+    if((textOnlyEdition||designReviewEdition)&&msg.type==="HUSH_TASK_CURSOR_CLEAR"){if(!pending)clearCursor();sendResponse({ok:true});return false;}
     if (msg.type === "HUSH_GUIDE_DISCOVER") {
       try { sendResponse(discoverGuideTargets()); } catch { sendResponse({ok:false,error:"Could not inspect safe labels."}); }
       return false;

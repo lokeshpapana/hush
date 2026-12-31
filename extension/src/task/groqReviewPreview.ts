@@ -63,7 +63,7 @@ export class GroqReviewPreview{
   private pending:ArrayBuffer[]=[];private pumping=false;
   private readonly visible=()=>{if(this.deps.visibility?.visibilityState==="hidden")this.stop();};
   private readonly pageHide=()=>this.stop();
-  constructor(private readonly pair:string,private readonly callbacks:GroqReviewCallbacks,private readonly deps:GroqReviewDependencies=defaults()){
+  constructor(private readonly pair:string,private readonly callbacks:GroqReviewCallbacks,private readonly deps:GroqReviewDependencies=defaults(),private readonly dictation=false){
     if(!validWhisperPair(pair))throw new ReviewError("preview-pairing");
   }
   private state(s:GroqReviewState,b=this.recent){this.callbacks.onState(s,b);}
@@ -104,7 +104,7 @@ export class GroqReviewPreview{
   private finish(text:string){
     // Stop the microphone and invalidate the active generation BEFORE exposing
     // any final text. A second result cannot overwrite a user edit.
-    const review=extractGroqReviewText(text);this.release();
+    const spoken=text.trim();const review=extractGroqReviewText(text)||(this.dictation&&spoken?{transcript:spoken,command:spoken}:undefined);this.release();
     if(review){this.callbacks.onReviewText(review);this.state("review");}else this.state("no-wake");
   }
   /** One explicit consent, one bounded capture, one completed review result. */

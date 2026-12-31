@@ -19,6 +19,9 @@ import {pageExcerpt,quickPageSummary,formatPageExcerpt,type PageExcerpt} from ".
 import {PageExcerptReview} from "./PageExcerptReview";
 import {friendlyReviewEdition,managedPair} from "./managedConnection";
 import {friendlyLocalReply,missingFieldLabel} from "./friendlyChat";
+import {textOnlyEdition,designReviewEdition} from "./textEdition";
+import {needsDesignOutput} from "./designOutput";
+import {normalizeActionRequest,isNewOrProtectedCommand,mayAsk,shortReply} from "./actionFirst";
 
 // Firefox exposes its promise-based API as browser; Chromium uses chrome.
 const actionsApi = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser ?? chrome;
@@ -30,7 +33,8 @@ type GuideReview = {kind:"guide";tabId:number;steps:GuideStep[];next:number;prev
 export type TaskStatus="idle"|"working"|"review"|"ready"|"needs_attention";
 type Pending =
   | { kind: "fill"; page: BoundPage; mutations: Mutation[]; manualHandoff?:{answered:number;skipped:number} }
-  | {kind:"clarify_field";page:BoundPage;field:Field}
+  | {kind:"clarify_field";page:BoundPage;field:Field;questions?:number}
+  | {kind:"clarify_label";page:BoundPage;value?:string;questions:number}
   | { kind: "tables"; page: BoundPage }
   | {kind:"voice_export";page:BoundPage;mode:"table"|"page_text";tableId?:string;source?:string}
   | {kind:"navigation";plan:NavigationPlan;scope:NavigationScope}
@@ -89,8 +93,10 @@ function download(text: string, name: string, type: string) {
 
 export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoBridge, onBusyChange, compactBar, onProfileFill,onTaskStatus }: { commandAddon?: (setText: (text: string) => void, disabled: boolean) => ReactNode; responseAddon?: (text: string, disabled: boolean) => ReactNode; friendly?: boolean; undoBridge?: MutableRefObject<UndoRef | null>; onBusyChange?: (busy: boolean) => void; compactBar?: (setText: (text:string)=>void, disabled:boolean, expanded:boolean, toggle:()=>void,enqueue:(text:string)=>void,clearQueue:()=>void)=>ReactNode; onProfileFill?:()=>void;onTaskStatus?:(status:TaskStatus)=>void } = {}) {
   const [command, setCommand] = useState("");
-  const [expanded,setExpanded]=useState(friendlyReviewEdition);
+  const [expanded,setExpanded]=useState(friendlyReviewEdition||textOnlyEdition);
   const compact=!!compactBar;
+  const design=compact&&designReviewEdition;
+  const [showHistory,setShowHistory]=useState(false);
   const [busy, setBusy] = useState(false);
   const operationLock=useRef(false);
   const mounted=useRef(true);
@@ -133,6 +139,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     if(ref)try{guardPanelVersion(ref.panelVersion);void scopedSendMessage(actionsApi,ref.tabId,{type:"HUSH_GUIDE_CANCEL"}).catch(()=>{});}catch{/* activation expired */}
   }
   function resetTask() { cancelGuide();setPending(null); setTarget(""); setTableId("");setFormAnswers({}); }
+  useEffect(()=>{if((textOnlyEdition||designReviewEdition)&&pending?.kind==="fill"&&pending.mutations.length){const page=pending.page;const id=pending.mutations[0].fieldId;const version=capturePanelVersion();try{guardPanelVersion(version);void scopedSendMessage(actionsApi,page.tabId,{type:"HUSH_TASK_POINT",snapshotId:page.snapshot.id,fieldId:id}).catch(()=>{});}catch{}return()=>{try{guardPanelVersion(version);void scopedSendMessage(actionsApi,page.tabId,{type:"HUSH_TASK_CURSOR_CLEAR"}).catch(()=>{});}catch{}};}},[pending]);
   useEffect(()=>{onTaskStatus?.(busy?"working":error?"needs_attention":(pending?.kind==="research_result"||pending?.kind==="page_excerpt")?"ready":pending?"review":notice?"ready":"idle");},[busy,error,pending,notice,onTaskStatus]);
   function clearVoiceQueue(){
     queueEpoch.current++;queueCount.current=0;setVoiceQueue([]);setQueueInfo("");
@@ -277,7 +284,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     if(!pending||(pending.kind!=="profile"&&pending.kind!=="form_questions")||!onProfileFill)throw Error("Saved profile review is not available in this edition.");
     await ensureTab(pending.page.tabId);clearVoiceQueue();resetTask();onProfileFill();
   }
-  async function previewGuide(tabId:number,steps:GuideStep[],next:number,panelVersion:number,completed:string[],expectedPageKey?:string){
+  async function previewGuide(tabId:number,steps:GuideStep[],next:number,panelVersion:number,completed:string[],expectedPageKey?:string,directSafe=false){
     assertRunLive();guardPanelVersion(panelVersion);await ensureTab(tabId);guideTab.current={tabId,panelVersion};
     const message={type:"HUSH_GUIDE_PREVIEW",step:steps[next],expectedPageKey};
     let response:GuidePreview|undefined;
@@ -291,19 +298,24 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
     if(!response?.ok||!validateStep(response.step)||JSON.stringify(response.step)!==JSON.stringify(steps[next])||typeof response.token!=="string"||!response.token||typeof response.pageKey!=="string"||(expectedPageKey!==undefined&&response.pageKey!==expectedPageKey)){
       cancelGuide();throw Error(response&&!response.ok?response.error:"No matching reviewed guide preview. Nothing executed.");
     }
-    setPending({kind:"guide",tabId,steps,next,preview:response,panelVersion,completed});
+    const reviewed:GuideReview={kind:"guide",tabId,steps,next,preview:response,panelVersion,completed};
+    if(directSafe&&steps.every(step=>step.kind==="scroll"||step.kind==="point"))return executeGuideReview(reviewed,true);
+    setPending(reviewed);
     report(`Step ${next+1} of ${steps.length}: ${response.description}. Review the highlighted action.`);
   }
   async function executeGuide(){
     if(!pending||pending.kind!=="guide")throw Error("No reviewed guide step.");
-    const reviewed=pending;await ensureTab(reviewed.tabId);guardPanelVersion(reviewed.panelVersion);
+    return executeGuideReview(pending,false);
+  }
+  async function executeGuideReview(reviewed:GuideReview,directSafe:boolean){
+    await ensureTab(reviewed.tabId);guardPanelVersion(reviewed.panelVersion);
     const result:GuideResult=await scopedSendMessage(actionsApi,reviewed.tabId,{type:"HUSH_GUIDE_EXECUTE",token:reviewed.preview.token});
     assertRunLive();
     if(!result?.ok){resetTask();throw Error(result?.error||"Guide step not verified. No further step attempted.");}
     if(result.undoId)setLastUndo({tabId:reviewed.tabId,undoId:result.undoId});
     const completed=[...reviewed.completed,result.description];
     if(reviewed.next+1>=reviewed.steps.length){guideTab.current=null;resetTask();report(`Verified ${completed.length} reviewed guide step${completed.length===1?"":"s"}. ${result.description} No additional step attempted.`);return;}
-    try{await previewGuide(reviewed.tabId,reviewed.steps,reviewed.next+1,reviewed.panelVersion,completed,reviewed.preview.pageKey);}
+    try{await previewGuide(reviewed.tabId,reviewed.steps,reviewed.next+1,reviewed.panelVersion,completed,reviewed.preview.pageKey,directSafe);}
     catch(error){resetTask();throw Error(`${completed.length} step${completed.length===1?"":"s"} verified; guide stopped before next action. ${error instanceof Error?error.message:"Review failed."}`);}
   }
 
@@ -369,15 +381,36 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       if (!target) throw new Error("Choose a reviewed editable field first.");
       mutations = [{ fieldId: target, value: pending.text }];
     }
-    await ensureTab(pending.page.tabId);
-    const result: Receipt = await scopedSendMessage(actionsApi, pending.page.tabId, {
-      type: "HUSH_TASK_APPLY", snapshotId: pending.page.snapshot.id, mutations,
-    });
-    assertRunLive();
-    if (!result?.ok || result.applied < 1 || !result.undoId) throw new Error(result?.error || "No verified field changes.");
-    setLastUndo({ tabId: pending.page.tabId, undoId: result.undoId });
-    const handoff=pending.kind==="fill"?pending.manualHandoff:undefined;
-    resetTask(); report(`Applied and verified ${result.applied} field${result.applied === 1 ? "" : "s"}. ${handoff?handoff.skipped+" eligible fields were skipped. Complete remaining questions, protected controls and submission yourself. ":""}Hush did not click Submit or Send. Undo is available.`);
+    return applyExact(pending.page,mutations,false,pending.kind==="fill"?pending.manualHandoff:undefined);
+  }
+  async function applyExact(page:BoundPage,mutations:Mutation[],direct:boolean,handoff?:{answered:number;skipped:number}){
+    await ensureTab(page.tabId);
+    if(direct){
+      // The existing cursor/field proof is required before direct edits. No model or guessed field.
+      const point=await scopedSendMessage(actionsApi,page.tabId,{type:"HUSH_TASK_POINT",snapshotId:page.snapshot.id,fieldId:mutations[0].fieldId});
+      assertRunLive();if(!point?.ok)throw Error("The target field could not be verified. Nothing changed.");
+      await ensureTab(page.tabId);
+    }
+    try{
+      const result: Receipt = await scopedSendMessage(actionsApi,page.tabId,{
+        type:"HUSH_TASK_APPLY",snapshotId:page.snapshot.id,mutations,...(direct?{direct:true}:{}),
+      });
+      assertRunLive();
+      if(!result?.ok||result.applied<1||!result.undoId)throw Error(result?.error||"No verified field changes.");
+      setLastUndo({tabId:page.tabId,undoId:result.undoId});
+      resetTask();report(direct?`Updated and verified ${result.applied} field${result.applied===1?"":"s"}. Undo available. Not submitted.${handoff?.skipped?" "+handoff.skipped+" unspecified fields left unchanged.":""}`:`Applied and verified ${result.applied} field${result.applied===1?"":"s"}. ${handoff?handoff.skipped+" eligible fields were skipped. Complete remaining questions, protected controls and submission yourself. ":""}Hush did not click Submit or Send. Undo is available.`);
+    }finally{if(direct&&runIsLive())void scopedSendMessage(actionsApi,page.tabId,{type:"HUSH_TASK_CURSOR_CLEAR"}).catch(()=>{});}
+  }
+  function askForLabel(page:BoundPage,value:string|undefined,questions:number){
+    if(!mayAsk(questions)){resetTask();throw Error("Couldn't identify the intended field after two questions. No edits made.");}
+    setPending({kind:"clarify_label",page,value,questions:questions+1});
+    setExpanded(true);report("Which field? "+page.snapshot.fields.map(f=>f.label).join(", ").slice(0,240));
+  }
+  function askForValue(page:BoundPage,field:Field,questions:number){
+    if(!mayAsk(questions)){resetTask();throw Error("Still missing the exact value after two questions. No edits made.");}
+    setPending({kind:"clarify_field",page,field,questions:questions+1});
+    setExpanded(true);report("What should I put in "+field.label+"?");
+
   }
 
   async function undoLast() {
@@ -392,7 +425,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
   async function perform(action: () => void | Promise<void>) {
     if (operationLock.current||!mounted.current) return;
     runScope.current={controller:new AbortController(),panelVersion:capturePanelVersion()};
-    operationLock.current=true;setBusy(true); onBusyChange?.(true); setError(false); setNotice("Working on your reviewed task…");
+    operationLock.current=true;setBusy(true); onBusyChange?.(true); setError(false); setNotice(design?"Working…":"Working on your reviewed task…");
     try { assertRunLive();await action(); }
     catch (e) { if(runIsLive())report(e instanceof Error ? e.message : "Task failed. Nothing was confirmed.", true); }
     finally { const live=runIsLive();runScope.current=null;operationLock.current=false;if(live){setBusy(false);onBusyChange?.(false);} }
@@ -407,8 +440,38 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
         const now=await activeTabInfo();assertRunLive();
         if(now.tabId!==queued.tabId||now.windowId!==queued.windowId||(queued.url!==null&&now.url!==queued.url)){clearVoiceQueue();throw Error("Page changed since the voice command. Waiting queue cleared; repeat the task on the correct page.");}
       }
-      const plan = planTask(request);
-      if(friendlyReviewEdition&&pending?.kind==="clarify_field"){
+      const normalized=design?normalizeActionRequest(request):request;
+      const plan = planTask(normalized);
+      if(design&&(pending?.kind==="clarify_field"||pending?.kind==="clarify_label")){
+        if(/^(?:cancel|stop)[.!]?$/i.test(request)){resetTask();report("Cancelled. Nothing changed.");return;}
+        // A reworded repeat of the same incomplete field task consumes the same budget.
+        const sameMissing=missingFieldLabel(normalized);
+        if(sameMissing&&pending.kind==="clarify_field"&&matchField(pending.page.snapshot,sameMissing)?.id===pending.field.id){
+          askForValue(pending.page,pending.field,pending.questions??1);return;
+        }
+        if(sameMissing&&pending.kind==="clarify_label"&&!matchField(pending.page.snapshot,sameMissing)){
+          askForLabel(pending.page,pending.value,pending.questions);return;
+        }
+        // Distinguish exact clarification answers from a fresh instruction.
+        if(!isNewOrProtectedCommand(request)&&plan.kind==="unknown"){
+          const current=pending;await ensureTab(current.page.tabId);
+          if(current.kind==="clarify_label"){
+            const field=matchField(current.page.snapshot,request);
+            if(!field){askForLabel(current.page,current.value,current.questions);return;}
+            if(current.value===undefined){askForValue(current.page,field,current.questions);return;}
+            const resolved=resolveAssignments(current.page.snapshot,[{label:field.label,value:current.value}]);
+            if(resolved.error)throw Error(resolved.error);
+            return applyExact(current.page,resolved.mutations,true);
+          }
+          const unquoted=request.replace(/^["']|["']$/g,"");
+          const resolved=resolveAssignments(current.page.snapshot,[{label:current.field.label,value:unquoted}]);
+          if(resolved.error){askForValue(current.page,current.field,current.questions??1);return;}
+          return applyExact(current.page,resolved.mutations,true);
+        }
+        // A new task supersedes the old clarification. Never write a command into a field.
+        resetTask();
+      }
+      if(!design&&friendlyReviewEdition&&pending?.kind==="clarify_field"){
         if(/^cancel[.!]?$/i.test(request)){resetTask();report("No problem. Nothing changed.");return;}
         if(plan.kind==="unknown"){
           const {page,field}=pending;
@@ -418,7 +481,7 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
           resetTask();setPending({kind:"fill",page,mutations:resolved.mutations});report("I have the value. Check it before I fill this field.");return;
         }
       }
-      const localReply=friendlyReviewEdition?friendlyLocalReply(request):null;
+      const localReply=design?(shortReply(request)||friendlyLocalReply(request)):friendlyReviewEdition?friendlyLocalReply(request):null;
       if(localReply){resetTask();report(localReply);return;}
       if (plan.kind === "control") {
         if (plan.name === "apply") return applyPending();
@@ -432,22 +495,23 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       }
       resetTask(); setLastExport(null);setLastNavigation(null);
       if(friendlyReviewEdition&&plan.kind==="unknown"){
-        const label=missingFieldLabel(request);
+        const label=missingFieldLabel(normalized);
         if(label){
           const page=await scanPage(assertRunLive);const field=matchField(page.snapshot,label);
-          if(field){setPending({kind:"clarify_field",page,field});setExpanded(true);report("What should I put in "+field.label+"?");return;}
+          if(field){if(design){askForValue(page,field,0);return;}setPending({kind:"clarify_field",page,field});setExpanded(true);report("What should I put in "+field.label+"?");return;}
+          if(design&&page.snapshot.fields.length){askForLabel(page,undefined,0);return;}
         }
       }
       if (plan.kind === "unknown") throw new Error(friendlyReviewEdition?"I’m not sure what to do with that yet. "+plan.reason:plan.reason);
       if(plan.kind==="navigation"||plan.kind==="research"||plan.kind==="app_open"){
         const scope=await captureNavigation();
-        if(plan.kind==="navigation"){setPending({kind:"navigation",plan,scope});report(plan.action==="search"?"Review the exact public search query and destination. No website opened yet.":"Review the exact website destination. No new tab opened yet.");}
+        if(plan.kind==="navigation"){if(design&&!queued)return performNavigation(plan,scope);setPending({kind:"navigation",plan,scope});report(plan.action==="search"?"Review the exact public search query and destination. No website opened yet.":"Review the exact website destination. No new tab opened yet.");}
         else if(plan.kind==="research"){setPending({kind:"research",request:plan,scope});report("Research requires real source retrieval. No sources retrieved and no research result generated yet.");}
         else {setPending({kind:"app_open",app:plan.app,scope});report("Opening this native app needs the optional paired local launcher. No app opened.");}
         return;
       }
       if(plan.kind==="guide"){
-        const tabId=await activeTab();await previewGuide(tabId,plan.steps,0,capturePanelVersion(),[]);return;
+        const tabId=await activeTab();await previewGuide(tabId,plan.steps,0,capturePanelVersion(),[],undefined,design&&!queued);return;
       }
       // Task-only planning/answers do not scan the webpage or send its text.
       const taskOnly=plan.kind==="model"&&plan.scope==="task";
@@ -465,12 +529,24 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
         return;
       }
       if(plan.kind==="form_questions"){
+        if(design&&!queued&&(plan.answers||plan.source==="selected")){
+          const facts=plan.answers??selectedFactAnswers(page.snapshot).answers;
+          const resolved=resolveAssignments(page.snapshot,facts);
+          if(resolved.error)throw Error(resolved.error);
+          if(resolved.mutations.length)return applyExact(page,resolved.mutations,true,{answered:resolved.mutations.length,skipped:Math.max(0,page.snapshot.fields.length-resolved.mutations.length)});
+        }
         beginManualForm(page,plan.answers,plan.source==="selected");
         return;
       }
       if (plan.kind === "fill") {
         const result = resolveAssignments(page.snapshot, plan.assignments);
+        if (result.error&&design&&plan.assignments.length===1&&page.snapshot.fields.length&&!matchField(page.snapshot,plan.assignments[0].label)){
+          // Do not ask about or suggest a replacement for a clearly protected field.
+          if(isNewOrProtectedCommand(plan.assignments[0].label)||/\b(?:name|email|phone|address|card|bank|login|username|verification|secret|token|pin|code)\b/i.test(plan.assignments[0].label))throw Error(result.error);
+          askForLabel(page,plan.assignments[0].value,0);return;
+        }
         if (result.error) throw new Error(result.error + (page.snapshot.fields.length ? " Available fields: " + page.snapshot.fields.map(f => f.label).join(", ").slice(0, 250) : " No eligible text fields."));
+        if(design&&!queued)return applyExact(page,result.mutations,true);
         setPending({ kind: "fill", page, mutations: result.mutations });
         report(`Ready to edit ${result.mutations.length} field${result.mutations.length === 1 ? "" : "s"} on ${page.snapshot.title || "this page"}. Review and apply.`);
         return;
@@ -561,10 +637,13 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
 
   function submit(event: FormEvent) { event.preventDefault(); if (command.trim()) run(command); }
 
+  const closeOutput=()=>{if(busy)return;resetTask();setNotice("");setActiveRequest("");setHeardCommand("");setLastExport(null);setLastNavigation(null);setShowHistory(false);};
+  const outputVisible=needsDesignOutput(busy,notice,pending,lastExport,lastNavigation,showHistory);
+  const bar=compactBar?.(text=>{setCommand(text);setExpanded(true);},busy,expanded,()=>setExpanded(v=>!v),enqueueVoice,clearVoiceQueue);
   const isDraft = pending?.kind === "generated" && pending.purpose!=="planning" && (pending.mode === "draft_reply" || pending.mode === "draft_text");
   return (
     <section className={"hush-task-panel"+(compact?" hush-compact-tasks":"")} aria-label="Hush tasks">
-      {compact && compactBar?.(text=>{setCommand(text);setExpanded(true);},busy,expanded,()=>setExpanded(v=>!v),enqueueVoice,clearVoiceQueue)}
+      {compact&&!design&&bar}
       {compact&&(voiceQueue.length>0||queueInfo)&&<section className="hush-activity-glass" aria-label="Voice task queue">
         <div className="hush-activity-header"><strong>{voiceQueue.length} waiting {voiceQueue.length===1?"task":"tasks"}</strong>{voiceQueue.length>0&&<button aria-label="Clear waiting tasks" onClick={clearVoiceQueue}>×</button>}</div>
         {queueInfo&&<p role="status">{queueInfo}</p>}
@@ -572,13 +651,19 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       </section>}
       {!compact && <header>{friendly ? <><span className="hush-task-eyebrow">YOUR BROWSER WORKSPACE</span><h1>Let’s get things done.</h1><p>Start listening or type a task. You decide whether to hear a response.</p></> : <><span className="hush-task-eyebrow">LIGHTWEIGHT · NO MODEL REQUIRED FOR PAGE ACTIONS</span><h1>What should Hush do?</h1><p>Fill, undo and export are free and run in your browser. AI generation needs an explicitly configured engine.</p></>}</header>}
       {(!compact || expanded) && <form onSubmit={submit} className="hush-task-form hush-command-form">
+        {design&&bar}
         {!compact && friendly && commandAddon?.(setCommand, busy)}
         <label htmlFor="hush-task-command">{friendlyReviewEdition?"Ask Hush or give it a task":friendly ? "Transcript / typed task" : "Task"}</label>
-        <textarea id="hush-task-command" value={command} onChange={e => setCommand(e.target.value)} rows={compact?1:3}
-          placeholder={pending?.kind==="clarify_field"?"Enter "+pending.field.label+"…":friendlyReviewEdition?"Ask anything, or say what to do…":"Fill Feedback with Clear and practical examples."} disabled={busy}
+        <textarea id="hush-task-command" value={command} onChange={e => {if(design){window.dispatchEvent(new Event("hush-voice-stop"));}setCommand(e.target.value);}} rows={compact?1:3}
+          placeholder={pending?.kind==="clarify_field"?"Enter "+pending.field.label+"…":pending?.kind==="clarify_label"?"Enter exact field label…":design?"What would you like to do?":textOnlyEdition?"Ask Hush or type a task…":friendlyReviewEdition?"Ask anything, or say what to do…":"Fill Feedback with Clear and practical examples."} disabled={busy}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (command.trim()) run(command); } }} />
         {!compact && !friendly && commandAddon?.(setCommand, busy)}
-        <button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : friendlyReviewEdition?"Send":"Do task"}</button>
+        {design?<div className="hush-design-tools">
+          {commandAddon?.(setCommand,busy)}
+          {lastUndo&&!outputVisible&&<button type="button" onClick={()=>void perform(undoLast)} disabled={busy}>Undo</button>}
+          {entries.length>0&&!outputVisible&&<button type="button" className="hush-design-history" onClick={()=>setShowHistory(true)}>History</button>}
+          <button className="hush-design-send" aria-label="Send command" title="Send command" type="submit" disabled={!command.trim()||busy}><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M3 3l18 9-18 9 3-8 9-1-9-1z"/></svg></button>
+        </div>:<button className="hush-task-primary" type="submit" disabled={!command.trim() || busy}>{busy ? "Working…" : friendlyReviewEdition?"Send":"Do task"}</button>}
       </form>}
       {(!compact || expanded) && !friendlyReviewEdition && <div className="hush-task-chips" aria-label="Quick actions">
         <button onClick={() => run("Export table")} disabled={busy}>Export table</button>
@@ -586,8 +671,9 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
         <button onClick={() => run("Save page text")} disabled={busy}>Save text</button>
         <button onClick={() => setCommand("Draft a reply ")} disabled={busy}>Draft reply</button>
       </div>}
+      {(design?outputVisible:true)&&<div className={design?"hush-design-output":"hush-task-results"}>{design&&<header className="hush-output-heading"><strong>{busy?"Working":pending&&pending.kind!=="generated"&&pending.kind!=="research_result"&&pending.kind!=="page_excerpt"?"Review":"Summary"}</strong><button type="button" aria-label="Close output panel" title="Close output panel" disabled={busy} onClick={closeOutput}>×</button></header>}
       {compact&&(busy||notice||pending)&&<section aria-label="Task activity" className={"hush-activity-glass hush-action-activity"+(busy?" is-working":"")+(error?" is-error":"")}>
-        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{busy?"Working":error?"Needs attention":pending?.kind==="clarify_field"?"One question":pending?"Waiting for your review":"Task update"}</strong>{!busy&&!pending&&<button aria-label="Dismiss status" onClick={()=>{setNotice("");setActiveRequest("");}}>×</button>}</div>
+        <div className="hush-activity-header"><span className="hush-activity-signal" aria-hidden="true"/><strong>{busy?"Working":error?"Needs attention":(pending?.kind==="clarify_field"||pending?.kind==="clarify_label")?"Clarification":pending?"Waiting for your review":"Task update"}</strong>{!design&&!busy&&!pending&&<button aria-label="Dismiss status" onClick={()=>{setNotice("");setActiveRequest("");}}>×</button>}</div>
         {activeRequest&&<div className="hush-activity-request">{activeRequest}</div>}
         {heardCommand&&!busy&&<button type="button" aria-label="Edit heard command" onClick={editHeardCommand}>Edit heard command</button>}
         <p role={error?"alert":"status"}>{notice||"Working on your request…"}</p>
@@ -719,7 +805,8 @@ export function TaskPanel({ commandAddon, responseAddon, friendly = false, undoB
       {lastExport && <div className="hush-task-card"><h2>Artifact</h2><p><strong>{lastExport.name}</strong></p><p>{lastExport.detail}</p>{friendly && <button disabled={busy} onClick={()=>setLastExport(null)}>Dismiss summary</button>}</div>}
       {lastUndo && <button disabled={busy} onClick={() => void perform(undoLast)}>Undo last edit</button>}
       {entries.length > 0 && <details className="hush-task-log"><summary>Task history</summary>{entries.map((e, i) => <p key={i}><strong>{e.who}:</strong> {e.text}</p>)}</details>}
-      {(!compact || expanded) && <footer>No model is required for page actions. Optional lightweight AI: run_lite_actions.bat (provider approval required). Private offline AI: run_actions.bat --model lite (cached weights required). No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this active Hush surface.</footer>}
+      </div>}
+      {(!compact || expanded) && !design && <footer>No model is required for page actions. Optional lightweight AI: run_lite_actions.bat (provider approval required). Private offline AI: run_actions.bat --model lite (cached weights required). No auto-send, submit, hidden fields, credentials or arbitrary clicks. History stays in this active Hush surface.</footer>}
     </section>
   );
 }

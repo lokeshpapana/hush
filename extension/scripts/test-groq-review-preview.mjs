@@ -18,7 +18,7 @@ const settle=async()=>{for(let k=0;k<4;k++)await tick();};
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return{promise,resolve};};
 const signal=new Float32Array(4096);signal[0]=-1;signal[1]=.5;
 class Visible extends EventTarget{visibilityState="visible";hide(){this.visibilityState="hidden";this.dispatchEvent(new Event("visibilitychange"));}}
-function fixture(Ctor=GroqReviewPreview){
+function fixture(Ctor=GroqReviewPreview,dictation=false){
  const calls=[],packets=[],tracks=[],contexts=[],states=[],reviews=[],errors=[],replies=[];let medias=0;
  const visibility=new Visible(),page=new EventTarget();let status=STATUS,started=START,chunkWait,mediaWait;
  const block=(value)=>value instanceof Promise?value:response(value);
@@ -37,7 +37,7 @@ function fixture(Ctor=GroqReviewPreview){
   async getMedia(){medias++;if(mediaWait)await mediaWait;const track={stopped:false,stop(){this.stopped=true;},addEventListener(_type,fn){this.ended=fn;}};tracks.push(track);return{getTracks:()=>[track],getAudioTracks:()=>[track]};},
   audioContext(){const processor=node(),context={sampleRate:16000,state:"running",resume:async()=>{},createMediaStreamSource:node,createScriptProcessor:(n,i,o)=>(assert.deepEqual([n,i,o],[4096,1,1]),processor),createGain:()=>({...node(),gain:{value:1}}),destination:{},close:async()=>{context.closed=true;},processor};contexts.push(context);return context;}
  };
- const preview=new Ctor(PAIR,{onState:(state,b)=>states.push({state,b}),onReviewText:r=>{assert(tracks.every(t=>t.stopped),"mic MUST stop before a review callback");reviews.push(r);},onError:e=>errors.push(e)},deps);
+ const preview=new Ctor(PAIR,{onState:(state,b)=>states.push({state,b}),onReviewText:r=>{assert(tracks.every(t=>t.stopped),"mic MUST stop before a review callback");reviews.push(r);},onError:e=>errors.push(e)},deps,dictation);
  return {preview,deps,calls,packets,tracks,contexts,states,reviews,errors,replies,visibility,page,medias:()=>medias,
    setStatus:v=>status=v,setStart:v=>started=v,setChunk:v=>chunkWait=v,setMedia:v=>mediaWait=v,
    audio:()=>contexts.at(-1)?.processor.onaudioprocess?.({inputBuffer:{getChannelData:()=>signal}})};
@@ -62,6 +62,11 @@ for(const status of [{...STATUS,remote:false},{...STATUS,model:"whisper-large-v3
  f.replies.push(receipt(1,{warning:"arbitrary private backend diagnostic"}));f.audio();await settle();assert.equal(f.states.at(-1).state,"repeat");assert(!JSON.stringify(f.states).includes("diagnostic"));
  f.replies.push(receipt(2,{reviewFinal:true,reviewText:"Hey, Hush, fill, Subject with Review Notes.",stopped:true,requestsRemaining:4,billedSecondsRemaining:40}));f.audio();await settle();assert.deepEqual(f.reviews,[{transcript:"Hey, Hush, fill, Subject with Review Notes.",command:"fill Subject with Review Notes."}]);assert.equal(f.states.at(-1).state,"review");assert(f.tracks[0].stopped);assert(f.contexts[0].closed);assert(f.calls.some(c=>c.url.endsWith("/abort")));
  f.audio();await settle();assert.equal(f.packets.length,3);assert.equal(f.reviews.length,1);await f.preview.start(ACK);assert.deepEqual(f.errors,["preview-new-consent-required"]);
+}
+{
+ const f=fixture(GroqReviewPreview,true);assert.equal(f.medias(),0);await f.preview.start(ACK);
+ f.replies.push(receipt(0,{reviewFinal:true,reviewText:"Fill Feedback with Great session",stopped:true,requestsRemaining:4,billedSecondsRemaining:40}));f.audio();await settle();
+ assert.deepEqual(f.reviews,[{transcript:"Fill Feedback with Great session",command:"Fill Feedback with Great session"}]);assert(f.tracks[0].stopped);assert.equal(f.packets.length,1);
 }
 for(const text of ["Hushed fill feedback with nice design","Please fill feedback with nice design","Hush"]){
  const f=fixture();await f.preview.start(ACK);f.replies.push(receipt(0,{reviewFinal:true,reviewText:text,stopped:true,requestsRemaining:4,billedSecondsRemaining:40}));f.audio();await settle();assert.equal(f.states.at(-1).state,"no-wake");assert.deepEqual(f.reviews,[]);assert(f.tracks[0].stopped);assert.equal(f.packets.length,1);

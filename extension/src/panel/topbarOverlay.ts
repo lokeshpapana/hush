@@ -1,6 +1,6 @@
 // Serialized into Chromium's isolated world on the exact authorized fixture document.
 // No iframe, no page-exposed extension UI, no postMessage, no audio/clipboard/task permission.
-export function mountTopbar(token:string) {
+export function mountTopbar(token:string,textOnly=false) {
   const g=globalThis as any;
   g.__hushTopbar?.remove?.();
   const host=document.createElement("div");
@@ -30,15 +30,16 @@ export function mountTopbar(token:string) {
   });};
   bind(listen,()=>mic==="off"?"focus":"stop");bind(silent,()=>"silent");bind(settings,()=>"settings");bind(close,()=>"close");
   settings.textContent="⚙";settings.setAttribute("aria-label","Open trusted Hush settings");close.textContent="×";close.setAttribute("aria-label","Close Hush and stop listening");
-  bar.append(brand,dot,status,listen,silent,settings,close);shadow.append(style,bar);
+  if(textOnly){close.setAttribute("aria-label","Cancel and close Hush");bar.append(brand,dot,status,listen,close);}else bar.append(brand,dot,status,listen,silent,settings,close);shadow.append(style,bar);
   const update=(s:{mic:string;task:string;silent:boolean;paused?:boolean},revision:number)=>{
     if(revision<=lastRevision)return;lastRevision=revision;leaseAt=Date.now();paused=s.paused===true;channelExpired=false;mic=paused?"off":s.mic;bar.className="bar"+(mic==="listening"?" live":mic==="connecting"||mic==="finishing"?" waiting":"");
     const task=s.task==="working"?"Working":s.task==="review"?"Review":s.task==="ready"?"Reply ready":s.task==="needs_attention"?"Check Hush":s.task==="check"?"Check Hush":"";
     const voice=s.silent?"Silent":mic==="listening"?"Listening":mic==="connecting"?"Connecting":mic==="finishing"?"Stopping":"Mic off";
     status.textContent=paused?"Paused · mic off":task?voice+" · "+task:voice;
-    status.title="Review actions and microphone permissions in the separate trusted Hush window.";
+    status.title="Review actions in the separate trusted Hush window.";
     listen.textContent=paused?"Open":mic==="off"?"Listen":"Stop";listen.setAttribute("aria-label",paused?"Open paused trusted controls; toolbar click required to reactivate":mic==="off"?"Open trusted controls to start listening":"Stop microphone");
     listen.disabled=false;settings.disabled=false;silent.textContent=s.silent?"Silent on":"Silent";silent.disabled=s.silent||paused;
+    if(textOnly){status.textContent=paused?"Paused · use toolbar":task||"Ready";bar.className="bar"+(s.task==="working"?" waiting":"");listen.textContent="Type";listen.setAttribute("aria-label","Open Hush text controls");}
   };
   let obs:MutationObserver|undefined,leaseTimer:ReturnType<typeof setInterval>|undefined;
   const remove=()=>{obs?.disconnect();clearInterval(leaseTimer);document.removeEventListener("visibilitychange",onPageVisibility);window.removeEventListener("pagehide",onPageHidden);host.remove();if(g.__hushTopbar?.token===token)delete g.__hushTopbar;};

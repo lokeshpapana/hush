@@ -6,6 +6,7 @@ import type { Receipt } from "../task/types";
 import {runReviewedQueue, type QueuePlan} from "./queue";
 import { VoiceControl, type VoiceActivity } from "../task/VoiceControl";
 import { SpeakControl } from "../task/SpeakControl";
+import {textOnlyEdition} from "../task/textEdition";
 import { ModelQueue } from "./ModelQueue";
 import { inspectEngine, generateText, providerLabel, resolveProviderRoutes, type EngineDescriptor } from "../task/model";
 
@@ -203,7 +204,7 @@ export function GuidePanel({onBusyChange, undoBridge, onVoiceActivity}: {onBusyC
       <div className="hush-task-form">
         <label htmlFor="hush-guide-goal">Describe your task</label>
         <textarea id="hush-guide-goal" value={goal} onChange={e=>setGoal(e.target.value)} rows={3} disabled={busy||queueBusy||!!draft} placeholder="Open Inventory and fill Feedback with Great work"/>
-        <GuideVoice onTranscript={setGoal} disabled={busy||queueBusy||!!draft} reviewLabel="Draft steps" onActivity={onVoiceActivity?value=>onVoiceActivity("goal",value):undefined}/>
+        {!textOnlyEdition&&<GuideVoice onTranscript={setGoal} disabled={busy||queueBusy||!!draft} reviewLabel="Draft steps" onActivity={onVoiceActivity?value=>onVoiceActivity("goal",value):undefined}/>}
         <button disabled={busy||queueBusy||!!draft||!goal.trim()} onClick={()=>void perform(draftSteps)}>Draft steps</button>
       </div>
     </details>}
@@ -223,7 +224,7 @@ export function GuidePanel({onBusyChange, undoBridge, onVoiceActivity}: {onBusyC
       <label htmlFor="hush-guide-steps">Your steps (one per line)</label>
       <textarea id="hush-guide-steps" value={text} onChange={e=>setText(e.target.value)} disabled={busy||queueBusy||!!plan||!!draft} rows={5}
         placeholder={"Point to Overview\nClick Details\nFill Feedback with Great work\nScroll down"}/>
-      <GuideVoice onTranscript={value=>setText(old=>old.trim()?old.trim()+"\n"+value:value)} disabled={busy||queueBusy||!!plan||!!draft} reviewLabel="Review steps" onActivity={onVoiceActivity?value=>onVoiceActivity("steps",value):undefined}/>
+      {!textOnlyEdition&&<GuideVoice onTranscript={value=>setText(old=>old.trim()?old.trim()+"\n"+value:value)} disabled={busy||queueBusy||!!plan||!!draft} reviewLabel="Review steps" onActivity={onVoiceActivity?value=>onVoiceActivity("steps",value):undefined}/>}
       <div className="hush-task-chips">
         <button disabled={busy||queueBusy||!!plan||!!draft} onClick={()=>setText("Point to Overview\nClick Details\nFill Feedback with Great work\nScroll down")}>Example steps</button>
       </div>
@@ -240,7 +241,7 @@ export function GuidePanel({onBusyChange, undoBridge, onVoiceActivity}: {onBusyC
       <button onClick={requestStop}>Stop sequence</button>
       <p>Running the full sequence approves only the exact steps shown. It stops on an ambiguous, sensitive, changed or unsupported target.</p>
     </div>}
-    {history.length>0 && <div className="hush-task-card"><h2>Task summary · {history.length} verified</h2><details><summary>View each completed action</summary><ol>{history.map((r,i)=><li key={i}>{r}</li>)}</ol></details><SpeakControl text={`${history.length} verified actions. ${history.join(" ")}`} disabled={busy} />{!plan && <button disabled={busy} onClick={()=>setHistory([])}>Dismiss summary</button>}</div>}
+    {history.length>0 && <div className="hush-task-card"><h2>Task summary · {history.length} verified</h2><details><summary>View each completed action</summary><ol>{history.map((r,i)=><li key={i}>{r}</li>)}</ol></details>{!textOnlyEdition&&<SpeakControl text={`${history.length} verified actions. ${history.join(" ")}`} disabled={busy} />}{!plan && <button disabled={busy} onClick={()=>setHistory([])}>Dismiss summary</button>}</div>}
     {undo && !plan && <button disabled={busy} onClick={()=>void perform(undoEdit)}>Undo latest text edit</button>}
     {!plan && !draft && !busy && <details><summary>Queue answers and drafts</summary><ModelQueue disabled={busy} onBusyChange={active=>{setQueueBusy(active);onBusyChange?.(active);}}/></details>}
     <footer>Guide works on ordinary web pages only. It points to headings, scrolls the document, edits eligible text and clicks verified tab/disclosure controls outside forms. No account, payment, submission, arbitrary buttons, sign-in or restricted pages. A reviewed sequence can run its exact steps only and stops on the first failure. A website can still autosave or react. The cursor is on-page, not the Windows mouse.</footer>

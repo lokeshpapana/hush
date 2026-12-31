@@ -24,7 +24,7 @@ Hush does not click websites' Send or Submit controls. A website may react to or
 - Data categories: active page URL/title and site content, bounded visible/selected text, eligible fields/table data, user input; may include personal information. Local processing only by default; opt-in provider sends precisely approved task/page text externally. **Disclose access/transmission, not a blanket "no data" answer.** No developer collection endpoint or analytics; provider policies govern their retention. No hidden auto-send. Use the final approved public HTTPS privacy-policy URL, not the obsolete root PRIVACY.md.
 - External code: none; provider returns text and cannot supply executable browser code. Optional companion software must be described in the listing and reviewer notes.
 
-## Visual assets 
+## Visual assets
 - `logo-300.png`: required square 300×300 PNG derived from existing Hush SVG. Manifest includes actual 16/48/128px PNG icons.
 - Optional screenshots: at most six, 640×480 or 1280×800 per Microsoft guidance. Capture only the actual candidate browser UI against synthetic fixture pages, e.g. command/preview, applied receipt, CSV download, provider approval with no personal data. No fake screenshots. Promotional tiles and video optional; defer to avoid cost.
 - Actual package upload through Partner Center requires archive packaging of the final build root. No archive/store upload created until release scope approved. Inspect exact package, no test host grants or credentials/scratch artifacts.

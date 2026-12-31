@@ -5,7 +5,7 @@ A future UI must independently obtain actual user consent before each session.
 Only reviewText is returned; there is no command-dispatch result.
 """
 from __future__ import annotations
-import hashlib, hmac, http.client, io, json, math, re, secrets, socket, ssl, threading, time, wave
+import hashlib, hmac, http.client, io, json, math, os, re, secrets, socket, ssl, threading, time, wave
 from pathlib import Path
 from speech_server import Engine, MAX_PCM, PACKET_MAX, NON_SPEECH_RE, RATE, SpeechError, make_server
 
@@ -238,6 +238,7 @@ def main():
     import argparse,sys
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--groq-preview",action="store_true")
+    parser.add_argument("--managed-pair",action="store_true",help="Use a private, ephemeral origin-bound connection. No printed pairing token.")
     parser.add_argument("--confirm-free-tier",action="store_true")
     parser.add_argument("--extension-origin",required=True)
     parser.add_argument("--automl-config",required=True,type=Path)
@@ -256,9 +257,11 @@ def main():
         grant=VerifiedFreeTier(args.verified_key_sha256,free_verified=True,expires_at=deadline,max_requests=args.max_requests,max_billed_seconds=args.max_requests*10)
         ref=key_reference(args.automl_config);grant.check(ref())
         engine=GroqPreviewEngine(ref,grant,SileroGate(args.vad_model),GroqTLS())
-        pair=secrets.token_urlsafe(18);server,lock=make_preview_server(engine,args.extension_origin,pair)
+        pair=os.environ.pop("HUSH_MANAGED_PAIR","") if args.managed_pair else secrets.token_urlsafe(18)
+        if args.managed_pair and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",pair):raise PreviewError("Invalid managed connection.")
+        server,lock=make_preview_server(engine,args.extension_origin,pair)
     except (PreviewError,ValueError,OSError):parser.error("Could not start authorized experimental preview; check config reference, pinned VAD, origin and budget.")
-    print("Groq experimental review-only companion: 127.0.0.1:8879. Separate per-session user consent still required. No fallback. Pairing code: "+pair,flush=True)
+    print("Managed Groq voice connection ready. No code needed." if args.managed_pair else "Groq experimental review-only companion: 127.0.0.1:8879. Separate per-session user consent still required. No fallback. Pairing code: "+pair,flush=True)
     try:
         while time.monotonic()<deadline:
             server.handle_request()
